@@ -26,6 +26,14 @@ The npm scripts that build and check the code. Run them before every push.
 
 Prettier skips Markdown, because the `lat.md/` files have their own layout rules.
 
+## Releases
+
+Publish a GitHub release with a tag like `v1.2.3` on a commit of `main` whose CI is green. The workflow [[.github/workflows/release.yml]] then moves the major tag, such as `v1`, to that commit, so users of `@v1` get it.
+
+It leaves the tag alone when a higher release of the same major exists, so a fix for an older minor version does not move it back. It can also be run by hand with a tag.
+
+Dependabot, set up in [[.github/dependabot.yml]], opens weekly pull requests for npm packages and for the actions in the workflows. Dev tools come grouped, except for major updates. Dependabot does not rebuild `dist/`, so CI fails on a pull request that updates a runtime package until someone checks it out, runs `npm run build` and commits `dist/`.
+
 ## CI
 
 The workflow [[.github/workflows/ci.yml]] runs on every push to `main`, on every pull request, and by hand from the Actions tab.

@@ -1,0 +1,51 @@
+name: Release
+
+# Moves the major tag, such as v1, to each new release, so that
+# `uses: fantix/setup-python-main@v1` gets it.
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release tag, such as v1.2.3, that the major tag should point to.'
+        required: true
+
+permissions:
+  contents: write
+
+# Two releases close together must not move the tag out of order.
+concurrency: release
+
+jobs:
+  move-major-tag:
+    name: move the major tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move the major tag
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ ! "$TAG" =~ ^(v[0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG is not a release tag like v1.2.3, so no major tag moves."
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]}
+          # A fix released for an older minor version must not move the
+          # major tag back. Only the highest release of the major counts.
+          highest=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$major." --jq '.[].ref' |
+            sed 's|^refs/tags/||' | grep -E "^$major\.[0-9]+\.[0-9]+$" |
+            sort -t . -k 2,2n -k 3,3n | tail -n 1)
+          if [ "$highest" != "$TAG" ]; then
+            echo "$highest is newer than $TAG, so $major stays where it is."
+            exit 0
+          fi
+          sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          echo "Pointing $major at $TAG ($sha)"
+          if gh api "repos/$GH_REPO/git/ref/tags/$major" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$major" -f sha="$sha" -F force=true
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$major" -f sha="$sha"
+          fi
