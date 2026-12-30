@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check formatting
+        run: npm run format-check
+      - name: Check types
+        if: ${{ !cancelled() }}
+        run: npm run typecheck
+      - name: Run unit tests
+        if: ${{ !cancelled() }}
+        run: npm test
+      - name: Check that dist/ is up to date
+        if: ${{ !cancelled() }}
+        run: |
+          npm run build
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            echo "::error::dist/ does not match src/. Run npm run build and commit the result."
+            git status --short -- dist
+            git diff --stat -- dist
+            exit 1
+          fi
+      - name: Check lat.md
+        if: ${{ !cancelled() }}
+        run: npx --yes lat.md@0.13.14 check
