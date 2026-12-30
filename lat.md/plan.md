@@ -54,24 +54,11 @@ GitHub already prints a warning when a workflow passes an input that the action 
 
 The three outputs of setup-python, plus two of our own.
 
-| Output | Here |
-| --- | --- |
-| `python-version` | Version of the interpreter we built, written the way setup-python writes pre-releases, for example `3.16.0-alpha.3`. Ends in `t` for a free-threaded build. |
-| `python-path` | Full path to the `python` executable. |
-| `cache-hit` | Same. Tells whether the dependency cache was hit. |
-| `commit` | New. Full hash of the CPython commit that was built. |
-| `build-cache-hit` | New. `true` when the interpreter came from the build cache. |
+`commit` is the full hash of the CPython commit that was built, and `build-cache-hit` is `true` when the interpreter came from the build cache. `python-version`, `python-path` and `commit` are done, see [[action#Outputs and environment]]. `cache-hit` tells whether the dependency cache was hit, as in setup-python.
 
 ### Environment
 
-With `update-environment` on, which is the default, a job sees the same things setup-python sets up.
-
-- `PATH` gets the install folder and its `bin` folder. On Windows it gets `Scripts` and the per-user `Scripts` folder instead of `bin`.
-- `pythonLocation`, `Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR` and `PKG_CONFIG_PATH` are set.
-- On Linux, `LD_LIBRARY_PATH` gets the install `lib` folder.
-- These commands work: `python`, `python3`, `python3.X`, `pip`, `pip3`, `pip3.X`. On Windows, `python3.X` is left out, as in setup-python.
-
-The Python problem matcher is turned on in every case, as setup-python does.
+Done for Linux, see [[action#Outputs and environment]]. On Windows, `PATH` gets `Scripts` and the per-user `Scripts` folder instead of `bin`, and `python3.X` is left out, as in setup-python.
 
 ### Platforms
 
@@ -208,7 +195,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner, and on macOS on Intel and Windows on arm64.
 - [x] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
 - [x] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
-- [ ] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
+- [x] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
 - [ ] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
 - [ ] 10. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
 - [ ] 11. macOS build on arm64, passing the same end-to-end checks.

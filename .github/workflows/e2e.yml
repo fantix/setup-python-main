@@ -92,12 +92,44 @@ jobs:
           if [ -n "$pinned" ]; then
             [ "$COMMIT" = "$pinned" ]
           fi
-      - name: Run the build checks
+      - name: Run the checks
         if: ${{ matrix.builds }}
         shell: bash
         env:
+          PYTHON_VERSION: ${{ steps.setup.outputs.python-version }}
+          PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
           COMMIT: ${{ steps.setup.outputs.commit }}
-          ARCH: ${{ runner.arch }}
         run: >-
-          "$RUNNER_TOOL_CACHE/cpython-main/${ARCH,,}/bin/python"
-          tests/e2e/check.py --build-only --commit "$COMMIT"
+          python tests/e2e/check.py
+          --python-version "$PYTHON_VERSION"
+          --python-path "$PYTHON_PATH"
+          --commit "$COMMIT"
+
+  no-environment:
+    name: update-environment false on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./
+        id: setup
+        with:
+          update-environment: false
+      - name: Run the checks
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ steps.setup.outputs.python-version }}
+          PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
+          COMMIT: ${{ steps.setup.outputs.commit }}
+        run: >-
+          "$PYTHON_PATH" tests/e2e/check.py --no-env
+          --python-version "$PYTHON_VERSION"
+          --python-path "$PYTHON_PATH"
+          --commit "$COMMIT"
