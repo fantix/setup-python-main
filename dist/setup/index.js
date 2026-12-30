@@ -11,6 +11,7 @@ import { EventEmitter as __WEBPACK_EXTERNAL_MODULE_events_EventEmitter__ } from 
 import { spawn as __WEBPACK_EXTERNAL_MODULE_child_process_spawn__ } from "child_process";
 import "assert";
 import { setTimeout as __WEBPACK_EXTERNAL_MODULE_timers_setTimeout__ } from "timers";
+import { fileURLToPath as __WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__ } from "url";
 /******/ var __webpack_modules__ = ({
 
 /***/ 770
@@ -31355,9 +31356,8 @@ function getDetails() {
 /* unused harmony import specifier */ var core_issue;
 /* unused harmony import specifier */ var core_issueFileCommand;
 /* unused harmony import specifier */ var core_prepareKeyValueMessage;
-/* unused harmony import specifier */ var core_toCommandValue;
 /* unused harmony import specifier */ var core_toCommandProperties;
-/* unused harmony import specifier */ var core_path;
+/* unused harmony import specifier */ var core_toCommandValue;
 /* unused harmony import specifier */ var core_OidcClient;
 var core_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
@@ -31398,13 +31398,13 @@ var ExitCode;
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function exportVariable(name, val) {
-    const convertedVal = core_toCommandValue(val);
+    const convertedVal = toCommandValue(val);
     process.env[name] = convertedVal;
     const filePath = process.env['GITHUB_ENV'] || '';
     if (filePath) {
-        return core_issueFileCommand('ENV', core_prepareKeyValueMessage(name, val));
+        return issueFileCommand('ENV', prepareKeyValueMessage(name, val));
     }
-    core_issueCommand('set-env', { name }, convertedVal);
+    issueCommand('set-env', { name }, convertedVal);
 }
 /**
  * Registers a secret which will get masked from logs
@@ -31445,12 +31445,12 @@ function core_setSecret(secret) {
 function addPath(inputPath) {
     const filePath = process.env['GITHUB_PATH'] || '';
     if (filePath) {
-        core_issueFileCommand('PATH', inputPath);
+        issueFileCommand('PATH', inputPath);
     }
     else {
-        core_issueCommand('add-path', {}, inputPath);
+        issueCommand('add-path', {}, inputPath);
     }
-    process.env['PATH'] = `${inputPath}${core_path.delimiter}${process.env['PATH']}`;
+    process.env['PATH'] = `${inputPath}${__WEBPACK_EXTERNAL_MODULE_path_delimiter__}${process.env['PATH']}`;
 }
 /**
  * Gets the value of an input.
@@ -32035,8 +32035,7 @@ function checkVersionText(text, commit) {
         throw new Error(`python -VV does not show commit ${commit.slice(0, 12)}: ${text.trim()}`);
     }
 }
-// Builds the commit into the install folder and returns the path to the
-// python executable.
+// Builds the commit into the install folder.
 async function build(commit, inputs, platform = process.platform) {
     checkBuildWritten(platform);
     const dir = installDir(inputs.architecture, inputs.freethreaded);
@@ -32049,10 +32048,77 @@ async function build(commit, inputs, platform = process.platform) {
     const python = pythonPath(dir, platform);
     const { stdout } = await getExecOutput(python, ['-VV']);
     checkVersionText(stdout, commit);
-    return python;
+    return { dir, python };
+}
+
+;// external "url"
+
+;// ./src/environment.ts
+
+
+
+
+const LEVELS = {
+    alpha: 'alpha',
+    beta: 'beta',
+    candidate: 'rc'
+};
+// Writes the version the way setup-python does, such as 3.16.0-alpha.3,
+// with t added for a free-threaded build.
+function formatVersion(info) {
+    let version = `${info.major}.${info.minor}.${info.micro}`;
+    if (info.releaselevel !== 'final') {
+        const level = LEVELS[info.releaselevel] ?? info.releaselevel;
+        version += `-${level}.${info.serial}`;
+    }
+    return info.freethreaded ? version + 't' : version;
+}
+const VERSION_SCRIPT = `
+import json, sys, sysconfig
+v = sys.version_info
+print(json.dumps({
+    "major": v.major, "minor": v.minor, "micro": v.micro,
+    "releaselevel": v.releaselevel, "serial": v.serial,
+    "freethreaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+}))
+`;
+async function readVersion(python) {
+    const { stdout } = await getExecOutput(python, ['-c', VERSION_SCRIPT], {
+        silent: true
+    });
+    return JSON.parse(stdout);
+}
+// Sets PATH and the variables setup-python sets, for a POSIX install.
+function updateEnvironment(dir, platform) {
+    exportVariable('pythonLocation', dir);
+    exportVariable('PKG_CONFIG_PATH', dir + '/lib/pkgconfig');
+    // For CMake's FindPython, FindPython2 and FindPython3.
+    exportVariable('Python_ROOT_DIR', dir);
+    exportVariable('Python2_ROOT_DIR', dir);
+    exportVariable('Python3_ROOT_DIR', dir);
+    if (platform === 'linux') {
+        const lib = __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'lib');
+        const current = process.env.LD_LIBRARY_PATH ?? '';
+        if (!current.split(':').includes(lib)) {
+            exportVariable('LD_LIBRARY_PATH', current ? `${lib}:${current}` : lib);
+        }
+    }
+    addPath(dir);
+    addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
+}
+// Where the problem matcher is, seen from the folder of the bundle,
+// dist/setup.
+function matcherPath(bundleDir) {
+    return __WEBPACK_EXTERNAL_MODULE_path_join__(bundleDir, '..', '..', '.github', 'python.json');
+}
+// Turns on the problem matcher for Python tracebacks, as setup-python does.
+function addProblemMatcher() {
+    const bundleDir = __WEBPACK_EXTERNAL_MODULE_path_dirname__(__WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__(import.meta.url));
+    info(`##[add-matcher]${matcherPath(bundleDir)}`);
 }
 
 ;// ./src/main.ts
+
 
 
 
@@ -32067,8 +32133,15 @@ async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_
         checkBuildWritten(platform);
         const commit = await findCommit(inputs.token);
         setOutput('commit', commit);
-        const python = await build(commit, inputs, platform);
-        info(`Built ${python}`);
+        const { dir, python } = await build(commit, inputs, platform);
+        const version = formatVersion(await readVersion(python));
+        info(`Built Python ${version} at ${python}`);
+        setOutput('python-version', version);
+        setOutput('python-path', python);
+        if (inputs.updateEnvironment) {
+            updateEnvironment(dir, platform);
+        }
+        addProblemMatcher();
     }
     catch (err) {
         setFailed(err.message);

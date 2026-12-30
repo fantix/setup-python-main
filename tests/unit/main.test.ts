@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import * as core from '@actions/core';
 import {build} from '../../src/build.js';
 import {findCommit} from '../../src/commit.js';
+import {addProblemMatcher, updateEnvironment} from '../../src/environment.js';
 import {run} from '../../src/main.js';
 import {setInputs} from './helpers.js';
 
@@ -12,9 +13,25 @@ vi.mock('@actions/core', async importOriginal => {
 vi.mock('../../src/commit.js', () => ({
   findCommit: vi.fn(async () => 'd'.repeat(40))
 }));
+vi.mock('../../src/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  readVersion: vi.fn(async () => ({
+    major: 3,
+    minor: 16,
+    micro: 0,
+    releaselevel: 'alpha',
+    serial: 3,
+    freethreaded: false
+  })),
+  updateEnvironment: vi.fn(),
+  addProblemMatcher: vi.fn()
+}));
 vi.mock('../../src/build.js', async importOriginal => ({
   ...(await importOriginal<object>()),
-  build: vi.fn(async () => '/tool-cache/cpython-main/x64/bin/python')
+  build: vi.fn(async () => ({
+    dir: '/tc/cpython-main/x64',
+    python: '/tc/cpython-main/x64/bin/python'
+  }))
 }));
 
 let clear = () => {};
@@ -51,6 +68,37 @@ describe('run', () => {
       expect.objectContaining({architecture: 'x64'}),
       'linux'
     );
+  });
+
+  // @lat: [[tests#Main step#Sets the outputs and the environment]]
+  it('sets the outputs, the environment and the problem matcher', async () => {
+    clear = setInputs();
+    await run('linux', 'x64');
+    expect(core.setOutput).toHaveBeenCalledWith(
+      'python-version',
+      '3.16.0-alpha.3'
+    );
+    expect(core.setOutput).toHaveBeenCalledWith(
+      'python-path',
+      '/tc/cpython-main/x64/bin/python'
+    );
+    expect(updateEnvironment).toHaveBeenCalledWith(
+      '/tc/cpython-main/x64',
+      'linux'
+    );
+    expect(addProblemMatcher).toHaveBeenCalled();
+  });
+
+  // @lat: [[tests#Main step#Leaves the environment alone when asked]]
+  it('skips the environment with update-environment false', async () => {
+    clear = setInputs({'update-environment': 'false'});
+    await run('linux', 'x64');
+    expect(core.setOutput).toHaveBeenCalledWith(
+      'python-path',
+      '/tc/cpython-main/x64/bin/python'
+    );
+    expect(updateEnvironment).not.toHaveBeenCalled();
+    expect(addProblemMatcher).toHaveBeenCalled();
   });
 
   // @lat: [[tests#Main step#Fails early where no build is written]]

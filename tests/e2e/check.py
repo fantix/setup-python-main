@@ -7,11 +7,11 @@ with 1 if any check failed.
 Examples:
 
     python tests/e2e/check.py --python-version 3.15.3 --python-path /path/to/python
-    /path/to/python tests/e2e/check.py --build-only --commit <sha>
+    python tests/e2e/check.py --python-version 3.16.0-alpha.3 \
+        --python-path /path/to/python --commit <sha>
 
---build-only runs just the checks on the interpreter itself, not the ones
-on PATH, the variables and the outputs. --commit adds the checks that only
-hold for this action.
+--commit adds the checks that only hold for this action. --no-env is for update-environment: false. It checks
+that PATH and the variables were left alone.
 """
 
 import argparse
@@ -31,13 +31,15 @@ IS_LINUX = sys.platform.startswith("linux")
 CHECKS = []
 
 
-def check(fn=None, *, build=False, ours=False):
-    """Registers a check. build: it only looks at the interpreter. ours: it
-    only holds for this action, not for setup-python."""
+def check(fn=None, *, ours=False, env=False, no_env=False):
+    """Registers a check. ours: it only holds for this action, not for
+    setup-python. env: it needs the environment that the setup step sets.
+    no_env: it only runs with --no-env."""
 
     def register(fn):
-        fn.build = build
         fn.ours = ours
+        fn.env = env
+        fn.no_env = no_env
         CHECKS.append(fn)
         return fn
 
@@ -87,7 +89,7 @@ def install_dirs():
 
 
 # @lat: [[tests#End-to-end checks#PATH has the install folders]]
-@check
+@check(env=True)
 def path_has_install(args):
     entries = path_entries()
     wanted = install_dirs()
@@ -99,7 +101,7 @@ def path_has_install(args):
 
 
 # @lat: [[tests#End-to-end checks#Commands are on PATH]]
-@check
+@check(env=True)
 def commands_on_path(args):
     major, minor = sys.version_info[:2]
     names = ["python", "python3", "pip", "pip3", f"pip{major}.{minor}"]
@@ -118,7 +120,7 @@ def commands_on_path(args):
 
 
 # @lat: [[tests#End-to-end checks#Variables point at the install]]
-@check
+@check(env=True)
 def variables(args):
     location = python_location()
     if IS_WINDOWS:
@@ -140,6 +142,26 @@ def variables(args):
         assert lib in paths, f"LD_LIBRARY_PATH does not have {lib}"
 
 
+# @lat: [[tests#End-to-end checks#Leaves the environment alone]]
+@check(no_env=True)
+def environment_untouched(args):
+    # The install folder is the one that holds bin/python.
+    location = norm(Path(args.python_path).parent.parent)
+    for name in [
+        "pythonLocation",
+        "Python_ROOT_DIR",
+        "Python2_ROOT_DIR",
+        "Python3_ROOT_DIR",
+        "PKG_CONFIG_PATH",
+        "LD_LIBRARY_PATH",
+    ]:
+        value = os.environ.get(name, "")
+        assert location not in norm(value), f"{name} points at the install"
+    entries = path_entries()
+    for folder in [location, norm(os.path.join(location, "bin"))]:
+        assert folder not in entries, f"{folder} is on PATH"
+
+
 # @lat: [[tests#End-to-end checks#Outputs describe the interpreter]]
 @check
 def outputs(args):
@@ -155,7 +177,7 @@ def outputs(args):
 
 
 # @lat: [[tests#End-to-end checks#Built from the commit]]
-@check(build=True, ours=True)
+@check(ours=True)
 def built_from_commit(args):
     revision = sys._git[2]
     assert len(revision) >= 7, f"sys._git has no revision: {sys._git}"
@@ -179,7 +201,7 @@ def c_decimal(args):
 
 
 # @lat: [[tests#End-to-end checks#Pip runs]]
-@check(build=True)
+@check
 def pip_runs(args):
     out = subprocess.run(
         [sys.executable, "-m", "pip", "--version"],
@@ -192,7 +214,7 @@ def pip_runs(args):
 
 
 # @lat: [[tests#End-to-end checks#Usual modules import]]
-@check(build=True)
+@check
 def modules(args):
     # Import the C modules where the plain module has a pure Python
     # fallback, so a missing library is not hidden. Not _decimal: the
@@ -217,7 +239,7 @@ def modules(args):
 
 
 # @lat: [[tests#End-to-end checks#Pip builds a C extension]]
-@check(build=True)
+@check
 def c_extension(args):
     with tempfile.TemporaryDirectory() as tmp:
         venv = Path(tmp) / "venv"
@@ -239,18 +261,18 @@ def c_extension(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--python-version")
-    parser.add_argument("--python-path")
+    parser.add_argument("--python-version", required=True)
+    parser.add_argument("--python-path", required=True)
     parser.add_argument("--commit")
-    parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--no-env", action="store_true")
     args = parser.parse_args()
-    if not args.build_only and not (args.python_version and args.python_path):
-        parser.error("--python-version and --python-path are needed")
 
     checks = [
         fn
         for fn in CHECKS
-        if (fn.build or not args.build_only) and (args.commit or not fn.ours)
+        if (args.commit or not fn.ours)
+        and not (fn.env and args.no_env)
+        and (args.no_env or not fn.no_env)
     ]
     print(sys.version)
     failed = []
