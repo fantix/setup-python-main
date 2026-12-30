@@ -41765,7 +41765,7 @@ function notice(message, properties = {}) {
  * Writes info to log with console.log.
  * @param message info message
  */
-function info(message) {
+function core_info(message) {
     process.stdout.write(message + __WEBPACK_EXTERNAL_MODULE_os_EOL__);
 }
 /**
@@ -41853,6 +41853,168 @@ function getIDToken(aud) {
  */
 
 //# sourceMappingURL=core.js.map
+;// ./src/commit.ts
+
+
+
+const CPYTHON_REPO = 'python/cpython';
+const CPYTHON_BRANCH = 'main';
+// Test-only: pins the commit so a test can be repeated. Not a documented
+// input.
+const PIN_VARIABLE = 'SETUP_PYTHON_MAIN_COMMIT';
+const SHA = /^[0-9a-f]{40}$/;
+const API_TIMEOUT_MS = 10_000;
+function checkSha(sha, source) {
+    const clean = sha.trim().toLowerCase();
+    if (!SHA.test(clean)) {
+        // Cut it short: a proxy can answer with a whole web page.
+        const shown = JSON.stringify(sha.slice(0, 100));
+        throw new Error(`${source} gave ${shown}, not a commit hash.`);
+    }
+    return clean;
+}
+// Asks the GitHub API for the head of main. The "sha" media type makes the
+// API answer with just the hash. The token is only sent when the workflow
+// runs on github.com, so a GitHub Enterprise token stays on its server.
+async function fromApi(token) {
+    const headers = {
+        Accept: 'application/vnd.github.sha',
+        'User-Agent': 'setup-python-main',
+        'X-GitHub-Api-Version': '2022-11-28'
+    };
+    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
+    if (token && server === 'https://github.com') {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const url = `https://api.github.com/repos/${CPYTHON_REPO}/commits/${CPYTHON_BRANCH}`;
+    const response = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(API_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+        throw new Error(`GitHub API answered ${response.status}.`);
+    }
+    return checkSha(await response.text(), 'The GitHub API');
+}
+// Asks the git server directly. Needs no token. Runs outside the checkout,
+// so the settings of the user's repo do not apply.
+async function fromGit() {
+    const ref = `refs/heads/${CPYTHON_BRANCH}`;
+    const { exitCode, stdout, stderr } = await getExecOutput('git', ['ls-remote', `https://github.com/${CPYTHON_REPO}.git`, ref], {
+        silent: true,
+        ignoreReturnCode: true,
+        cwd: __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(),
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    });
+    if (exitCode !== 0) {
+        throw new Error(`git ls-remote failed with exit code ${exitCode}: ${stderr.trim()}`);
+    }
+    const line = stdout.split('\n').find(l => l.trim().endsWith(ref));
+    if (!line) {
+        throw new Error(`git ls-remote did not list ${ref}.`);
+    }
+    return checkSha(line.split(/\s+/)[0], 'git ls-remote');
+}
+// Finds the commit to build: the pin if set, else the head of main.
+async function findCommit(token) {
+    const pinned = process.env[PIN_VARIABLE];
+    if (pinned) {
+        const sha = checkSha(pinned, PIN_VARIABLE);
+        core_info(`Using the commit pinned by ${PIN_VARIABLE}: ${sha}`);
+        return sha;
+    }
+    try {
+        const sha = await fromApi(token);
+        core_info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
+        return sha;
+    }
+    catch (err) {
+        core_info(`Could not ask the GitHub API for the latest commit: ` +
+            `${err.message} Trying git ls-remote.`);
+    }
+    const sha = await fromGit();
+    core_info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
+    return sha;
+}
+
+;// external "url"
+
+;// ./src/environment.ts
+
+
+
+
+const LEVELS = {
+    alpha: 'alpha',
+    beta: 'beta',
+    candidate: 'rc'
+};
+// Writes the version the way setup-python does, such as 3.16.0-alpha.3,
+// with t added for a free-threaded build.
+function formatVersion(info) {
+    let version = `${info.major}.${info.minor}.${info.micro}`;
+    if (info.releaselevel !== 'final') {
+        const level = LEVELS[info.releaselevel] ?? info.releaselevel;
+        version += `-${level}.${info.serial}`;
+    }
+    return info.freethreaded ? version + 't' : version;
+}
+const VERSION_SCRIPT = `
+import json, sys, sysconfig
+v = sys.version_info
+print(json.dumps({
+    "major": v.major, "minor": v.minor, "micro": v.micro,
+    "releaselevel": v.releaselevel, "serial": v.serial,
+    "freethreaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    "userScripts": sysconfig.get_path(
+        "scripts", sysconfig.get_preferred_scheme("user")),
+}))
+`;
+async function readVersion(python) {
+    // -I keeps files in the current folder off sys.path.
+    const { stdout } = await getExecOutput(python, ['-I', '-c', VERSION_SCRIPT], {
+        silent: true
+    });
+    return JSON.parse(stdout);
+}
+// Sets PATH and the variables setup-python sets. userScripts is where
+// pip install --user puts commands; only Windows needs it on PATH.
+function updateEnvironment(dir, platform, userScripts) {
+    exportVariable('pythonLocation', dir);
+    exportVariable('PKG_CONFIG_PATH', dir + '/lib/pkgconfig');
+    // For CMake's FindPython, FindPython2 and FindPython3.
+    exportVariable('Python_ROOT_DIR', dir);
+    exportVariable('Python2_ROOT_DIR', dir);
+    exportVariable('Python3_ROOT_DIR', dir);
+    if (platform === 'linux') {
+        const lib = __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'lib');
+        const current = process.env.LD_LIBRARY_PATH ?? '';
+        if (!current.split(':').includes(lib)) {
+            exportVariable('LD_LIBRARY_PATH', current ? `${lib}:${current}` : lib);
+        }
+    }
+    // addPath puts each folder first, so the last one wins, as in
+    // setup-python.
+    addPath(dir);
+    if (platform === 'win32') {
+        addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'Scripts'));
+        addPath(userScripts);
+    }
+    else {
+        addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
+    }
+}
+// Where the problem matcher is, seen from the folder of the bundle,
+// dist/setup.
+function matcherPath(bundleDir) {
+    return __WEBPACK_EXTERNAL_MODULE_path_join__(bundleDir, '..', '..', '.github', 'python.json');
+}
+// Turns on the problem matcher for Python tracebacks, as setup-python does.
+function addProblemMatcher() {
+    const bundleDir = __WEBPACK_EXTERNAL_MODULE_path_dirname__(__WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__(import.meta.url));
+    core_info(`##[add-matcher]${matcherPath(bundleDir)}`);
+}
+
 ;// ./src/inputs.ts
 
 
@@ -41976,7 +42138,7 @@ async function installPackages() {
     try {
         const missing = missingPackages(APT_PACKAGES, await installedState());
         if (missing.length === 0) {
-            info('All build dependencies are installed.');
+            core_info('All build dependencies are installed.');
             return;
         }
         await apt(['apt-get', 'update', '-q']);
@@ -41991,7 +42153,7 @@ async function installPackages() {
         }
         const toInstall = missing.filter(p => known.has(p));
         if (toInstall.length > 0) {
-            info(`Installing: ${toInstall.join(' ')}`);
+            core_info(`Installing: ${toInstall.join(' ')}`);
             await apt([
                 'apt-get',
                 'install',
@@ -42096,10 +42258,10 @@ async function installBrewPackages() {
         }
         const missing = missingFormulae(BREW_PACKAGES, output);
         if (missing.length === 0) {
-            info('All build dependencies are installed.');
+            core_info('All build dependencies are installed.');
             return;
         }
-        info(`Installing: ${missing.join(' ')}`);
+        core_info(`Installing: ${missing.join(' ')}`);
         await exec('brew', ['install', ...missing], { env: brewEnv() });
     }
     finally {
@@ -42153,6 +42315,79 @@ async function buildMacos(srcDir, prefix, freethreaded) {
     }
 }
 
+;// ./src/windows.ts
+
+
+
+// Parts of the install that Platforms\Windows\layout adds besides the core,
+// to match what make install ships on Linux and macOS. pip is left out
+// here and installed with ensurepip afterwards, so that the pip commands
+// land in Scripts, as in setup-python. alias and alias3 make python.exe and
+// python3.exe.
+const LAYOUT_OPTIONS = [
+    'stable',
+    'tcltk',
+    'idle',
+    'tests',
+    'venv',
+    'dev',
+    'alias',
+    'alias3'
+];
+async function step(name, fn) {
+    startGroup(name);
+    try {
+        await fn();
+    }
+    finally {
+        endGroup();
+    }
+}
+// Nothing to install first: the runner has Visual Studio, and build.bat
+// gets the external libraries, such as OpenSSL, while it builds.
+async function prepareWindows() { }
+// Where build.bat puts the build. A free-threaded build has its own folder.
+function buildDir(srcDir, freethreaded) {
+    return __WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'PCbuild', freethreaded ? 'amd64t' : 'amd64');
+}
+function layoutArgs(srcDir, build, prefix, freethreaded) {
+    const options = freethreaded
+        ? [...LAYOUT_OPTIONS, 'freethreaded']
+        : LAYOUT_OPTIONS;
+    return [
+        __WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'Platforms', 'Windows', 'layout'),
+        '--source',
+        srcDir,
+        '--build',
+        build,
+        '--copy',
+        prefix,
+        ...options.map(o => `--include-${o}`)
+    ];
+}
+// Builds the source in srcDir with build.bat and lays it out in prefix.
+async function buildWindows(srcDir, prefix, freethreaded) {
+    const args = ['-e', '-p', 'x64', '-c', 'Release'];
+    if (freethreaded) {
+        args.push('--disable-gil');
+    }
+    await step('Build', () => exec(__WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'Platforms', 'Windows', 'build.bat'), args, {
+        cwd: srcDir
+    }));
+    const build = buildDir(srcDir, freethreaded);
+    await step('Install', async () => {
+        await exec(__WEBPACK_EXTERNAL_MODULE_path_join__(build, 'python.exe'), layoutArgs(srcDir, build, prefix, freethreaded), { cwd: srcDir });
+        // Installs pip and puts pip.exe, pip3.exe and pip3.X.exe in Scripts.
+        // -I keeps files in the current folder off sys.path.
+        await exec(__WEBPACK_EXTERNAL_MODULE_path_join__(prefix, 'python.exe'), [
+            '-I',
+            '-m',
+            'ensurepip',
+            '--default-pip'
+        ]);
+    });
+}
+
 ;// ./src/paths.ts
 
 // The install folder: <tool cache>/cpython-main/<arch>, with -freethreaded
@@ -42171,90 +42406,6 @@ function pythonPath(dir, platform = process.platform) {
     return platform === 'win32'
         ? __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'python.exe')
         : __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin', 'python');
-}
-
-;// ./src/commit.ts
-
-
-
-const CPYTHON_REPO = 'python/cpython';
-const CPYTHON_BRANCH = 'main';
-// Test-only: pins the commit so a test can be repeated. Not a documented
-// input.
-const PIN_VARIABLE = 'SETUP_PYTHON_MAIN_COMMIT';
-const SHA = /^[0-9a-f]{40}$/;
-const API_TIMEOUT_MS = 10_000;
-function checkSha(sha, source) {
-    const clean = sha.trim().toLowerCase();
-    if (!SHA.test(clean)) {
-        // Cut it short: a proxy can answer with a whole web page.
-        const shown = JSON.stringify(sha.slice(0, 100));
-        throw new Error(`${source} gave ${shown}, not a commit hash.`);
-    }
-    return clean;
-}
-// Asks the GitHub API for the head of main. The "sha" media type makes the
-// API answer with just the hash. The token is only sent when the workflow
-// runs on github.com, so a GitHub Enterprise token stays on its server.
-async function fromApi(token) {
-    const headers = {
-        Accept: 'application/vnd.github.sha',
-        'User-Agent': 'setup-python-main',
-        'X-GitHub-Api-Version': '2022-11-28'
-    };
-    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
-    if (token && server === 'https://github.com') {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    const url = `https://api.github.com/repos/${CPYTHON_REPO}/commits/${CPYTHON_BRANCH}`;
-    const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(API_TIMEOUT_MS)
-    });
-    if (!response.ok) {
-        throw new Error(`GitHub API answered ${response.status}.`);
-    }
-    return checkSha(await response.text(), 'The GitHub API');
-}
-// Asks the git server directly. Needs no token. Runs outside the checkout,
-// so the settings of the user's repo do not apply.
-async function fromGit() {
-    const ref = `refs/heads/${CPYTHON_BRANCH}`;
-    const { exitCode, stdout, stderr } = await getExecOutput('git', ['ls-remote', `https://github.com/${CPYTHON_REPO}.git`, ref], {
-        silent: true,
-        ignoreReturnCode: true,
-        cwd: __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(),
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-    });
-    if (exitCode !== 0) {
-        throw new Error(`git ls-remote failed with exit code ${exitCode}: ${stderr.trim()}`);
-    }
-    const line = stdout.split('\n').find(l => l.trim().endsWith(ref));
-    if (!line) {
-        throw new Error(`git ls-remote did not list ${ref}.`);
-    }
-    return checkSha(line.split(/\s+/)[0], 'git ls-remote');
-}
-// Finds the commit to build: the pin if set, else the head of main.
-async function findCommit(token) {
-    const pinned = process.env[PIN_VARIABLE];
-    if (pinned) {
-        const sha = checkSha(pinned, PIN_VARIABLE);
-        info(`Using the commit pinned by ${PIN_VARIABLE}: ${sha}`);
-        return sha;
-    }
-    try {
-        const sha = await fromApi(token);
-        info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
-        return sha;
-    }
-    catch (err) {
-        info(`Could not ask the GitHub API for the latest commit: ` +
-            `${err.message} Trying git ls-remote.`);
-    }
-    const sha = await fromGit();
-    info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
-    return sha;
 }
 
 ;// ./src/source.ts
@@ -42290,15 +42441,17 @@ async function fetchSource(commit, dir) {
 
 
 
+
 // Systems whose build code is written.
 const BUILDS = {
     linux: { prepare: installPackages, compile: buildLinux },
-    darwin: { prepare: installBrewPackages, compile: buildMacos }
+    darwin: { prepare: installBrewPackages, compile: buildMacos },
+    win32: { prepare: prepareWindows, compile: buildWindows }
 };
 function checkBuildWritten(platform) {
     if (!BUILDS[platform]) {
-        throw new Error(`The build for ${systemName(platform)} is not written yet. ` +
-            'For now this action builds on Linux and macOS.');
+        throw new Error(`There is no build for ${systemName(platform)}. ` +
+            'This action builds on Linux, macOS and Windows.');
     }
 }
 async function prepare(platform) {
@@ -42348,9 +42501,10 @@ function checkModules(platform) {
 async function verify(dir, commit, platform) {
     const python = pythonPath(dir, platform);
     const { stdout } = await getExecOutput(python, ['-VV']);
+    // -I keeps files in the current folder off sys.path.
     checkVersionText(stdout, commit);
     const modules = checkModules(platform).join(', ');
-    await exec(python, ['-c', `import ${modules}`]);
+    await exec(python, ['-I', '-c', `import ${modules}`]);
     return python;
 }
 // Builds the commit into dir. Call prepare first.
@@ -42362,72 +42516,6 @@ async function build(commit, inputs, dir, platform) {
     __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
     await BUILDS[platform].compile(srcDir, dir, inputs.freethreaded);
     addPlainNames(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
-}
-
-;// external "url"
-
-;// ./src/environment.ts
-
-
-
-
-const LEVELS = {
-    alpha: 'alpha',
-    beta: 'beta',
-    candidate: 'rc'
-};
-// Writes the version the way setup-python does, such as 3.16.0-alpha.3,
-// with t added for a free-threaded build.
-function formatVersion(info) {
-    let version = `${info.major}.${info.minor}.${info.micro}`;
-    if (info.releaselevel !== 'final') {
-        const level = LEVELS[info.releaselevel] ?? info.releaselevel;
-        version += `-${level}.${info.serial}`;
-    }
-    return info.freethreaded ? version + 't' : version;
-}
-const VERSION_SCRIPT = `
-import json, sys, sysconfig
-v = sys.version_info
-print(json.dumps({
-    "major": v.major, "minor": v.minor, "micro": v.micro,
-    "releaselevel": v.releaselevel, "serial": v.serial,
-    "freethreaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
-}))
-`;
-async function readVersion(python) {
-    const { stdout } = await getExecOutput(python, ['-c', VERSION_SCRIPT], {
-        silent: true
-    });
-    return JSON.parse(stdout);
-}
-// Sets PATH and the variables setup-python sets, for a POSIX install.
-function updateEnvironment(dir, platform) {
-    exportVariable('pythonLocation', dir);
-    exportVariable('PKG_CONFIG_PATH', dir + '/lib/pkgconfig');
-    // For CMake's FindPython, FindPython2 and FindPython3.
-    exportVariable('Python_ROOT_DIR', dir);
-    exportVariable('Python2_ROOT_DIR', dir);
-    exportVariable('Python3_ROOT_DIR', dir);
-    if (platform === 'linux') {
-        const lib = __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'lib');
-        const current = process.env.LD_LIBRARY_PATH ?? '';
-        if (!current.split(':').includes(lib)) {
-            exportVariable('LD_LIBRARY_PATH', current ? `${lib}:${current}` : lib);
-        }
-    }
-    addPath(dir);
-    addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
-}
-// Where the problem matcher is, seen from the folder of the bundle,
-// dist/setup.
-function matcherPath(bundleDir) {
-    return __WEBPACK_EXTERNAL_MODULE_path_join__(bundleDir, '..', '..', '.github', 'python.json');
-}
-// Turns on the problem matcher for Python tracebacks, as setup-python does.
-function addProblemMatcher() {
-    const bundleDir = __WEBPACK_EXTERNAL_MODULE_path_dirname__(__WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__(import.meta.url));
-    info(`##[add-matcher]${matcherPath(bundleDir)}`);
 }
 
 ;// ./node_modules/@actions/glob/lib/internal-glob-options-helper.js
@@ -97602,7 +97690,7 @@ class UploadProgress {
         const uploadSpeed = (transferredBytes /
             (1024 * 1024) /
             (elapsedTime / 1000)).toFixed(1);
-        info(`Sent ${transferredBytes} of ${this.contentLength} (${percentage}%), ${uploadSpeed} MBs/sec`);
+        core_info(`Sent ${transferredBytes} of ${this.contentLength} (${percentage}%), ${uploadSpeed} MBs/sec`);
         if (this.isDone()) {
             this.displayedComplete = true;
         }
@@ -97883,7 +97971,7 @@ class DownloadProgress {
         const downloadSpeed = (transferredBytes /
             (1024 * 1024) /
             (elapsedTime / 1000)).toFixed(1);
-        info(`Received ${transferredBytes} of ${this.contentLength} (${percentage}%), ${downloadSpeed} MBs/sec`);
+        core_info(`Received ${transferredBytes} of ${this.contentLength} (${percentage}%), ${downloadSpeed} MBs/sec`);
         if (this.isDone()) {
             this.displayedComplete = true;
         }
@@ -98514,12 +98602,12 @@ function saveCache(cacheId, archivePath, signedUploadURL, options) {
             // Commit Cache
             core_debug('Commiting cache');
             const cacheSize = getArchiveFileSizeInBytes(archivePath);
-            info(`Cache Size: ~${Math.round(cacheSize / (1024 * 1024))} MB (${cacheSize} B)`);
+            core_info(`Cache Size: ~${Math.round(cacheSize / (1024 * 1024))} MB (${cacheSize} B)`);
             const commitCacheResponse = yield commitCache(httpClient, cacheId, cacheSize);
             if (!isSuccessStatusCode(commitCacheResponse.statusCode)) {
                 throw new Error(`Cache service responded with ${commitCacheResponse.statusCode} during commit cache.`);
             }
-            info('Cache saved successfully');
+            core_info('Cache saved successfully');
         }
     });
 }
@@ -99318,7 +99406,7 @@ class CacheServiceClient {
                     throw new Error(`Failed to make request after ${this.maxAttempts} attempts: ${errorMessage}`);
                 }
                 const retryTimeMilliseconds = this.getExponentialRetryTimeMilliseconds(attempt);
-                info(`Attempt ${attempt + 1} of ${this.maxAttempts} failed with error: ${errorMessage}. Retrying request in ${retryTimeMilliseconds} ms...`);
+                core_info(`Attempt ${attempt + 1} of ${this.maxAttempts} failed with error: ${errorMessage}. Retrying request in ${retryTimeMilliseconds} ms...`);
                 yield this.sleep(retryTimeMilliseconds);
                 attempt++;
             }
@@ -99764,7 +99852,7 @@ function restoreCache(paths_1, primaryKey_1, restoreKeys_1, options_1) {
         checkPaths(paths);
         const cacheMode = getCacheMode();
         if (!isCacheReadable(cacheMode)) {
-            info(`Cache restore skipped: the effective cache-mode '${cacheMode}' does not permit reads.`);
+            core_info(`Cache restore skipped: the effective cache-mode '${cacheMode}' does not permit reads.`);
             core_debug(`Skipped restore for paths [${paths.join(', ')}] with primary key '${primaryKey}'.`);
             return undefined;
         }
@@ -99829,7 +99917,7 @@ function restoreCacheV1(paths_1, primaryKey_1, restoreKeys_1, options_1) {
                 return undefined;
             }
             if (options === null || options === void 0 ? void 0 : options.lookupOnly) {
-                info('Lookup only - skipping download');
+                core_info('Lookup only - skipping download');
                 return cacheEntry.cacheKey;
             }
             archivePath = __WEBPACK_EXTERNAL_MODULE_path_join__(yield createTempDirectory(), getCacheFileName(compressionMethod));
@@ -99840,9 +99928,9 @@ function restoreCacheV1(paths_1, primaryKey_1, restoreKeys_1, options_1) {
                 yield listTar(archivePath, compressionMethod);
             }
             const archiveFileSize = getArchiveFileSizeInBytes(archivePath);
-            info(`Cache Size: ~${Math.round(archiveFileSize / (1024 * 1024))} MB (${archiveFileSize} B)`);
+            core_info(`Cache Size: ~${Math.round(archiveFileSize / (1024 * 1024))} MB (${archiveFileSize} B)`);
             yield extractTar(archivePath, compressionMethod);
-            info('Cache restored successfully');
+            core_info('Cache restored successfully');
             return cacheEntry.cacheKey;
         }
         catch (error) {
@@ -99931,13 +100019,13 @@ function restoreCacheV2(paths_1, primaryKey_1, restoreKeys_1, options_1) {
             }
             const isRestoreKeyMatch = request.key !== response.matchedKey;
             if (isRestoreKeyMatch) {
-                info(`Cache hit for restore-key: ${response.matchedKey}`);
+                core_info(`Cache hit for restore-key: ${response.matchedKey}`);
             }
             else {
-                info(`Cache hit for: ${response.matchedKey}`);
+                core_info(`Cache hit for: ${response.matchedKey}`);
             }
             if (options === null || options === void 0 ? void 0 : options.lookupOnly) {
-                info('Lookup only - skipping download');
+                core_info('Lookup only - skipping download');
                 return response.matchedKey;
             }
             archivePath = __WEBPACK_EXTERNAL_MODULE_path_join__(yield createTempDirectory(), getCacheFileName(compressionMethod));
@@ -99945,12 +100033,12 @@ function restoreCacheV2(paths_1, primaryKey_1, restoreKeys_1, options_1) {
             core_debug(`Starting download of archive to: ${archivePath}`);
             yield downloadCache(response.signedDownloadUrl, archivePath, options);
             const archiveFileSize = getArchiveFileSizeInBytes(archivePath);
-            info(`Cache Size: ~${Math.round(archiveFileSize / (1024 * 1024))} MB (${archiveFileSize} B)`);
+            core_info(`Cache Size: ~${Math.round(archiveFileSize / (1024 * 1024))} MB (${archiveFileSize} B)`);
             if (isDebug()) {
                 yield listTar(archivePath, compressionMethod);
             }
             yield extractTar(archivePath, compressionMethod);
-            info('Cache restored successfully');
+            core_info('Cache restored successfully');
             return response.matchedKey;
         }
         catch (error) {
@@ -100003,7 +100091,7 @@ function cache_saveCache(paths_1, key_1, options_1) {
         checkKey(key);
         const cacheMode = getCacheMode();
         if (!isCacheWritable(cacheMode)) {
-            info(`Cache save skipped: the effective cache-mode '${cacheMode}' does not permit writes.`);
+            core_info(`Cache save skipped: the effective cache-mode '${cacheMode}' does not permit writes.`);
             core_debug(`Skipped save for paths [${paths.join(', ')}] with key '${key}'.`);
             return -1;
         }
@@ -100085,7 +100173,7 @@ function saveCacheV1(paths_1, key_1, options_1) {
                 throw error;
             }
             else if (typedError.name === ReserveCacheError.name) {
-                info(`Failed to save: ${typedError.message}`);
+                core_info(`Failed to save: ${typedError.message}`);
             }
             else {
                 // Log server errors (5xx) as errors, all other errors as warnings.
@@ -100203,7 +100291,7 @@ function saveCacheV2(paths_1, key_1, options_1) {
                 throw error;
             }
             else if (typedError.name === ReserveCacheError.name) {
-                info(`Failed to save: ${typedError.message}`);
+                core_info(`Failed to save: ${typedError.message}`);
             }
             else if (typedError.name === FinalizeCacheError.name) {
                 warning(typedError.message);
@@ -100299,17 +100387,17 @@ async function osRelease(platform) {
 // A failed restore counts as a miss.
 async function restoreBuild(dir, key) {
     if (!isFeatureAvailable()) {
-        info('The Actions cache is not available here.');
+        core_info('The Actions cache is not available here.');
         return false;
     }
     try {
         // restoreCache matches by prefix, so check that the key is ours.
         const found = await restoreCache([dir], key);
         if (found === key) {
-            info(`Restored the build from the cache: ${key}`);
+            core_info(`Restored the build from the cache: ${key}`);
             return true;
         }
-        info(`No build in the cache for ${key}`);
+        core_info(`No build in the cache for ${key}`);
     }
     catch (err) {
         warning(`Could not restore the build: ${err.message}`);
@@ -100325,7 +100413,7 @@ async function saveBuild(dir, key) {
     try {
         const id = await cache_saveCache([dir], key);
         if (id !== -1) {
-            info(`Saved the build to the cache: ${key}`);
+            core_info(`Saved the build to the cache: ${key}`);
             return true;
         }
     }
@@ -100392,7 +100480,7 @@ function api(token) {
 async function listEntries(token, prefix) {
     const call = api(token);
     if (!call) {
-        info('No token, so old build cache entries are not cleaned up.');
+        core_info('No token, so old build cache entries are not cleaned up.');
         return undefined;
     }
     const entries = [];
@@ -100416,7 +100504,7 @@ async function listEntries(token, prefix) {
         }
     }
     catch (err) {
-        info(`Could not list old build cache entries, so they are not cleaned up: ` +
+        core_info(`Could not list old build cache entries, so they are not cleaned up: ` +
             err.message);
         return undefined;
     }
@@ -100432,14 +100520,14 @@ async function deleteEntries(token, entries) {
         try {
             const response = await call('DELETE', `/${entry.id}`);
             if (response.ok || response.status === 404) {
-                info(`Deleted old build cache entry ${entry.key}`);
+                core_info(`Deleted old build cache entry ${entry.key}`);
             }
             else {
-                info(`Could not delete ${entry.key}: ${response.status}`);
+                core_info(`Could not delete ${entry.key}: ${response.status}`);
             }
         }
         catch (err) {
-            info(`Could not delete old build cache entries: ${err.message}`);
+            core_info(`Could not delete old build cache entries: ${err.message}`);
             if (err instanceof NotAllowed) {
                 return;
             }
@@ -100512,24 +100600,23 @@ async function getInterpreter(commit, inputs, platform) {
 
 
 
-
 // Entry point of the main step. Kept apart from setup.ts so tests can call
 // it without running the action on import.
 async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
     try {
         const inputs = readInputs(platform, runnerArch);
-        info(`Architecture: ${inputs.architecture}`);
-        checkBuildWritten(platform);
+        core_info(`Architecture: ${inputs.architecture}`);
         const commit = await findCommit(inputs.token);
         setOutput('commit', commit);
         const { dir, python, cacheHit } = await getInterpreter(commit, inputs, platform);
         setOutput('build-cache-hit', cacheHit);
-        const version = formatVersion(await readVersion(python));
-        info(`Python ${version} is at ${python}`);
+        const info = await readVersion(python);
+        const version = formatVersion(info);
+        core_info(`Python ${version} is at ${python}`);
         setOutput('python-version', version);
         setOutput('python-path', python);
         if (inputs.updateEnvironment) {
-            updateEnvironment(dir, platform);
+            updateEnvironment(dir, platform, info.userScripts);
         }
         addProblemMatcher();
     }

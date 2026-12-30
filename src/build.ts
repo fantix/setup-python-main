@@ -5,6 +5,7 @@ import * as path from 'path';
 import {Inputs, systemName} from './inputs.js';
 import {buildLinux, installPackages} from './linux.js';
 import {buildMacos, installBrewPackages} from './macos.js';
+import {buildWindows, prepareWindows} from './windows.js';
 import {pythonPath} from './paths.js';
 import {fetchSource} from './source.js';
 
@@ -19,14 +20,15 @@ interface SystemBuild {
 // Systems whose build code is written.
 const BUILDS: Record<string, SystemBuild> = {
   linux: {prepare: installPackages, compile: buildLinux},
-  darwin: {prepare: installBrewPackages, compile: buildMacos}
+  darwin: {prepare: installBrewPackages, compile: buildMacos},
+  win32: {prepare: prepareWindows, compile: buildWindows}
 };
 
 export function checkBuildWritten(platform: string): void {
   if (!BUILDS[platform]) {
     throw new Error(
-      `The build for ${systemName(platform)} is not written yet. ` +
-        'For now this action builds on Linux and macOS.'
+      `There is no build for ${systemName(platform)}. ` +
+        'This action builds on Linux, macOS and Windows.'
     );
   }
 }
@@ -90,9 +92,10 @@ export async function verify(
 ): Promise<string> {
   const python = pythonPath(dir, platform);
   const {stdout} = await exec.getExecOutput(python, ['-VV']);
+  // -I keeps files in the current folder off sys.path.
   checkVersionText(stdout, commit);
   const modules = checkModules(platform).join(', ');
-  await exec.exec(python, ['-c', `import ${modules}`]);
+  await exec.exec(python, ['-I', '-c', `import ${modules}`]);
   return python;
 }
 

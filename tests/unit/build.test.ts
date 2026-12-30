@@ -6,6 +6,7 @@ import * as exec from '@actions/exec';
 import {
   addPlainNames,
   build,
+  checkBuildWritten,
   checkVersionText,
   verify
 } from '../../src/build.js';
@@ -64,6 +65,19 @@ describe('checkVersionText', () => {
   });
 });
 
+describe('checkBuildWritten', () => {
+  // @lat: [[tests#Main step#Fails early where no build is written]]
+  it('fails for a system with no build', () => {
+    expect(() => checkBuildWritten('aix')).toThrow(
+      'There is no build for aix. ' +
+        'This action builds on Linux, macOS and Windows.'
+    );
+    for (const platform of ['linux', 'darwin', 'win32']) {
+      expect(() => checkBuildWritten(platform)).not.toThrow();
+    }
+  });
+});
+
 describe('addPlainNames', () => {
   // @lat: [[tests#Building#Adds python and pip]]
   it('links python and pip to python3 and pip3', () => {
@@ -114,6 +128,7 @@ describe('verify', () => {
     expect(python).toBe(path.join('/p', 'bin', 'python'));
     expect(exec.getExecOutput).toHaveBeenCalledWith(python, ['-VV']);
     expect(exec.exec).toHaveBeenCalledWith(python, [
+      '-I',
       '-c',
       'import bz2, ctypes, lzma, sqlite3, ssl, zlib'
     ]);
@@ -132,6 +147,7 @@ describe('verify', () => {
     pythonSays('Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026)\n');
     await verify('/p', COMMIT, 'darwin');
     expect(vi.mocked(exec.exec).mock.calls[0][1]).toEqual([
+      '-I',
       '-c',
       'import bz2, ctypes, lzma, sqlite3, ssl, zlib, _decimal, _gdbm, _zstd'
     ]);

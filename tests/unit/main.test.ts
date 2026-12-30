@@ -21,7 +21,8 @@ vi.mock('../../src/environment.js', async importOriginal => ({
     micro: 0,
     releaselevel: 'alpha',
     serial: 3,
-    freethreaded: false
+    freethreaded: false,
+    userScripts: '/home/u/.local/bin'
   })),
   updateEnvironment: vi.fn(),
   addProblemMatcher: vi.fn()
@@ -84,7 +85,8 @@ describe('run', () => {
     );
     expect(updateEnvironment).toHaveBeenCalledWith(
       '/tc/cpython-main/x64',
-      'linux'
+      'linux',
+      '/home/u/.local/bin'
     );
     expect(core.setOutput).toHaveBeenCalledWith('build-cache-hit', true);
     expect(addProblemMatcher).toHaveBeenCalled();
@@ -100,18 +102,6 @@ describe('run', () => {
     );
     expect(updateEnvironment).not.toHaveBeenCalled();
     expect(addProblemMatcher).toHaveBeenCalled();
-  });
-
-  // @lat: [[tests#Main step#Fails early where no build is written]]
-  it('fails on Windows before it looks for a commit', async () => {
-    clear = setInputs();
-    await run('win32', 'x64');
-    expect(core.setFailed).toHaveBeenCalledWith(
-      'The build for Windows is not written yet. ' +
-        'For now this action builds on Linux and macOS.'
-    );
-    expect(findCommit).not.toHaveBeenCalled();
-    expect(getInterpreter).not.toHaveBeenCalled();
   });
 
   // @lat: [[tests#Main step#Fails the step on an error]]
