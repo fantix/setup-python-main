@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: 'CPython commit to build, for days when main does not build. Empty means the latest.'
+        required: false
 
 permissions:
   contents: read
@@ -46,9 +50,22 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./
         id: setup
+      - name: Check the commit output
+        shell: bash
+        env:
+          COMMIT: ${{ steps.setup.outputs.commit }}
+        run: |
+          echo "commit: $COMMIT"
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          pinned=$(echo "$SETUP_PYTHON_MAIN_COMMIT" | tr -d '[:space:]' | tr A-F a-f)
+          if [ -n "$pinned" ]; then
+            [ "$COMMIT" = "$pinned" ]
+          fi

@@ -16,6 +16,10 @@ The entry point of the action, [[src/main.ts#run]].
 
 With the default inputs on a supported runner, the step does not fail.
 
+### Sets the commit output
+
+The commit that was found is set as the `commit` output.
+
 ### Fails the step on an error
 
 Any error, such as a bad input, marks the step as failed with the error message, instead of crashing the runner.
@@ -55,6 +59,46 @@ macOS on Intel, Windows on arm64 and any other system fail with a message that n
 ### Architecture must match the runner
 
 An `architecture` that differs from the runner fails, because the action does no cross builds.
+
+## Finding the commit
+
+How [[src/commit.ts#findCommit]] gets the commit to build. The API and `git` are faked.
+
+### Asks the GitHub API first
+
+The head of `main` comes from the commits API of `python/cpython`, asked for just the hash, with the token as a bearer token.
+
+### Works without a token
+
+With an empty token, the API request has no `Authorization` header.
+
+### Falls back to git ls-remote
+
+An error status, a body that is not a hash, a network error or a timeout makes it ask `git ls-remote` instead.
+
+### Times out a slow API
+
+The API request has a timeout, so a server that never answers does not hang the step. A timeout falls back to `git ls-remote`.
+
+### Keeps the token on its server
+
+When the workflow runs on another server than github.com, such as GitHub Enterprise Server, the token is not sent to the github.com API.
+
+### Fails when both ways fail
+
+If `git ls-remote` then fails too, or does not list `main`, the step fails with a clear message that includes what git said.
+
+### Shortens a bad answer
+
+An answer that is not a hash is cut to 100 characters in the error, so a web page from a proxy does not fill the log.
+
+### A pin skips the lookup
+
+A full hash in `SETUP_PYTHON_MAIN_COMMIT` is used as is, in lower case, without asking the API or `git`.
+
+### Rejects a bad pin
+
+A pin that is not a full 40-character hash fails, so a test never builds something it did not mean to.
 
 ## End-to-end checks
 

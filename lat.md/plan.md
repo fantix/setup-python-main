@@ -87,11 +87,7 @@ Each run finds the latest commit, looks for a cached build of exactly that commi
 
 ### Finding the commit
 
-Every run asks GitHub for the head of `main` in `python/cpython`, so it always knows the latest commit.
-
-Use the GitHub API with the `token` input. If that fails, for example with no token or a rate limit, fall back to `git ls-remote`, which needs no token.
-
-Our own tests need to pin a commit so they can be repeated. Read it from an environment variable such as `SETUP_PYTHON_MAIN_COMMIT`. This is for tests only and is not a documented input.
+Every run asks GitHub for the head of `main`. See [[action#Finding the commit]].
 
 ### Build cache
 
@@ -180,7 +176,7 @@ CI runs on every push to `main` and on every pull request. It checks formatting,
 
 End-to-end runs must not share build cache entries with each other or with real use. A test-only variable adds a name to the first part of the cache key. Each run sets it to something of its own, such as the run id. Then it builds for real, gets its own hits, and cleans up only its own entries.
 
-The end-to-end jobs build whatever CPython `main` is at that moment. When a job fails because `main` itself does not build, that is not our bug. Run it again later, or pin the last good commit for that run. The end-to-end workflow takes an optional commit for days like that. Do not change our code to work around it.
+The end-to-end jobs build whatever CPython `main` is at that moment. When a job fails because `main` itself does not build, that is not our bug. Run it again later, or pin the last good commit for that run. The end-to-end workflow takes an optional commit for days like that, see [[action#Finding the commit]]. Do not change our code to work around it.
 
 ### Code layout
 
@@ -215,7 +211,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 3. Add CI for this repo, on every push to `main` and every pull request: format, types, unit tests, `dist/` up to date, `lat check`.
 - [x] 4. End-to-end test setup: a workflow that runs the action with `uses: ./` on Ubuntu, macOS and Windows, and the check script from [[plan#How it works#Testing]]. Write the checks that setup-python has to pass too, and run them after the real `actions/setup-python` to prove them right. They do not run against our own action until step 8. Until then it only has to run.
 - [x] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner, and on macOS on Intel and Windows on arm64.
-- [ ] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
+- [x] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
 - [ ] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
 - [ ] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
 - [ ] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
