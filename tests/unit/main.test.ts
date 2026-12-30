@@ -103,22 +103,16 @@ describe('run', () => {
   });
 
   // @lat: [[tests#Main step#Fails early where no build is written]]
-  it.each([
-    ['darwin', 'arm64', 'macOS'],
-    ['win32', 'x64', 'Windows']
-  ])(
-    'fails on %s before it looks for a commit',
-    async (platform, arch, name) => {
-      clear = setInputs();
-      await run(platform, arch);
-      expect(core.setFailed).toHaveBeenCalledWith(
-        `The build for ${name} is not written yet. ` +
-          'For now this action only builds on Linux.'
-      );
-      expect(findCommit).not.toHaveBeenCalled();
-      expect(getInterpreter).not.toHaveBeenCalled();
-    }
-  );
+  it('fails on Windows before it looks for a commit', async () => {
+    clear = setInputs();
+    await run('win32', 'x64');
+    expect(core.setFailed).toHaveBeenCalledWith(
+      'The build for Windows is not written yet. ' +
+        'For now this action builds on Linux and macOS.'
+    );
+    expect(findCommit).not.toHaveBeenCalled();
+    expect(getInterpreter).not.toHaveBeenCalled();
+  });
 
   // @lat: [[tests#Main step#Fails the step on an error]]
   it('fails the step with the error message', async () => {

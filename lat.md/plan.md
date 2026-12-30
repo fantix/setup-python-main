@@ -58,7 +58,7 @@ The three outputs of setup-python, plus two of our own.
 
 ### Environment
 
-Done for Linux, see [[action#Outputs and environment]]. On Windows, `PATH` gets `Scripts` and the per-user `Scripts` folder instead of `bin`, and `python3.X` is left out, as in setup-python.
+Done for Linux and macOS, see [[action#Outputs and environment]]. On Windows, `PATH` gets `Scripts` and the per-user `Scripts` folder instead of `bin`, and `python3.X` is left out, as in setup-python.
 
 ### Platforms
 
@@ -88,7 +88,6 @@ See [[action#Build cache]]. Things to keep in mind:
 
 See [[action#Building]]. Still to write:
 
-- macOS: get OpenSSL, xz and the other libraries from Homebrew, then build the same way as on Linux.
 - Windows: `PCbuild\build.bat`, then `PC\layout` to make an install folder.
 
 ### Install folder
@@ -165,7 +164,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
 - [x] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
 - [x] 10. Cache cleanup, following the rules in [[action#Cache cleanup]].
-- [ ] 11. macOS build on arm64, passing the same end-to-end checks.
+- [x] 11. macOS build on arm64, passing the same end-to-end checks.
 - [ ] 12. Windows build on x64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
 - [ ] 13. `freethreaded` on all platforms.
 - [ ] 14. `pip-version`.

@@ -42046,6 +42046,113 @@ async function buildLinux(srcDir, prefix, freethreaded) {
     }
 }
 
+;// ./src/macos.ts
+
+
+
+
+// The Homebrew formulae the build needs, from CPython's Misc/Brewfile. The
+// Brewfile uses aliases such as openssl@3.5, pkg-config and tcl-tk@9. Here
+// they are the canonical names, because brew list prints those, and an alias
+// would count as missing every time. pkgconf must be there: configure finds
+// mpdecimal, xz and zstd through it.
+const BREW_PACKAGES = [
+    'gdbm',
+    'mpdecimal',
+    'openssl@3',
+    'pkgconf',
+    'tcl-tk',
+    'xz',
+    'zstd'
+];
+// Skip what slows brew down and is of no use on a runner.
+const BREW_ENV = {
+    HOMEBREW_NO_AUTO_UPDATE: '1',
+    HOMEBREW_NO_ANALYTICS: '1',
+    HOMEBREW_NO_INSTALL_CLEANUP: '1',
+    HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+};
+function brewEnv() {
+    return { ...process.env, ...BREW_ENV };
+}
+// Picks the formulae that brew list --versions did not print. Each line of
+// its output is "<formula> <version>...".
+function missingFormulae(formulae, output) {
+    const installed = new Set(output
+        .split('\n')
+        .map(line => line.trim().split(/\s+/)[0])
+        .filter(Boolean));
+    return formulae.filter(f => !installed.has(f));
+}
+async function installBrewPackages() {
+    startGroup('Install build dependencies');
+    try {
+        let output;
+        try {
+            ({ stdout: output } = await getExecOutput('brew', ['list', '--versions', '--formula', ...BREW_PACKAGES], { silent: true, ignoreReturnCode: true, env: brewEnv() }));
+        }
+        catch (err) {
+            throw new Error('The macOS build needs Homebrew. ' + err.message);
+        }
+        const missing = missingFormulae(BREW_PACKAGES, output);
+        if (missing.length === 0) {
+            info('All build dependencies are installed.');
+            return;
+        }
+        info(`Installing: ${missing.join(' ')}`);
+        await exec('brew', ['install', ...missing], { env: brewEnv() });
+    }
+    finally {
+        endGroup();
+    }
+}
+function macos_configureArgs(prefix, brewPrefix, freethreaded) {
+    const opt = (formula) => __WEBPACK_EXTERNAL_MODULE_path_join__(brewPrefix, 'opt', formula);
+    const args = [
+        `--prefix=${prefix}`,
+        '--enable-shared',
+        `--with-openssl=${opt('openssl@3')}`,
+        // gdbm has no pkg-config file.
+        `GDBM_CFLAGS=-I${opt('gdbm')}/include`,
+        `GDBM_LIBS=-L${opt('gdbm')}/lib -lgdbm`
+    ];
+    if (freethreaded) {
+        args.push('--disable-gil');
+    }
+    return args;
+}
+// Builds the source in srcDir and installs it into prefix. Run
+// installBrewPackages first.
+async function buildMacos(srcDir, prefix, freethreaded) {
+    const { stdout } = await getExecOutput('brew', ['--prefix'], {
+        silent: true,
+        env: brewEnv()
+    });
+    const brewPrefix = stdout.trim();
+    startGroup('Configure');
+    try {
+        await exec('./configure', macos_configureArgs(prefix, brewPrefix, freethreaded), { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Build');
+    try {
+        // The make that comes with Xcode is enough.
+        await exec('make', [`-j${__WEBPACK_EXTERNAL_MODULE_os_availableParallelism__()}`], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Install');
+    try {
+        await exec('make', ['install'], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+}
+
 ;// ./src/paths.ts
 
 // The install folder: <tool cache>/cpython-main/<arch>, with -freethreaded
@@ -42182,14 +42289,16 @@ async function fetchSource(commit, dir) {
 
 
 
+
 // Systems whose build code is written.
 const BUILDS = {
-    linux: { prepare: installPackages, compile: buildLinux }
+    linux: { prepare: installPackages, compile: buildLinux },
+    darwin: { prepare: installBrewPackages, compile: buildMacos }
 };
 function checkBuildWritten(platform) {
     if (!BUILDS[platform]) {
         throw new Error(`The build for ${systemName(platform)} is not written yet. ` +
-            'For now this action only builds on Linux.');
+            'For now this action builds on Linux and macOS.');
     }
 }
 async function prepare(platform) {
@@ -42226,13 +42335,22 @@ const CHECK_MODULES = [
     'ssl',
     'zlib'
 ];
+// More of them per system. On macOS they come from Homebrew, which changes
+// much faster than the system libraries on Linux.
+const MORE_CHECK_MODULES = {
+    darwin: ['_decimal', '_gdbm', '_zstd']
+};
+function checkModules(platform) {
+    return [...CHECK_MODULES, ...(MORE_CHECK_MODULES[platform] ?? [])];
+}
 // Checks that the interpreter in dir runs, is built from the commit, and
 // can import the modules that need system libraries. Returns its path.
 async function verify(dir, commit, platform) {
     const python = pythonPath(dir, platform);
     const { stdout } = await getExecOutput(python, ['-VV']);
     checkVersionText(stdout, commit);
-    await exec(python, ['-c', `import ${CHECK_MODULES.join(', ')}`]);
+    const modules = checkModules(platform).join(', ');
+    await exec(python, ['-c', `import ${modules}`]);
     return python;
 }
 // Builds the commit into dir. Call prepare first.

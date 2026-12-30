@@ -128,6 +128,15 @@ describe('verify', () => {
     expect(exec.exec).not.toHaveBeenCalled();
   });
 
+  it('checks the Homebrew modules on macOS', async () => {
+    pythonSays('Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026)\n');
+    await verify('/p', COMMIT, 'darwin');
+    expect(vi.mocked(exec.exec).mock.calls[0][1]).toEqual([
+      '-c',
+      'import bz2, ctypes, lzma, sqlite3, ssl, zlib, _decimal, _gdbm, _zstd'
+    ]);
+  });
+
   it('fails when a module does not import', async () => {
     pythonSays('Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026)\n');
     vi.mocked(exec.exec).mockRejectedValue(new Error('exit code 1'));
