@@ -22,6 +22,7 @@ that PATH and the variables were left alone.
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -222,6 +223,21 @@ def dependency_cache_output(args):
         assert any(
             wheel in f.read_bytes() for f in Path(folder).rglob("*") if f.is_file()
         ), f"{folder} does not hold the iniconfig wheel after a hit"
+
+
+# @lat: [[tests#End-to-end checks#Install record]]
+@check(ours=True)
+def install_record(args):
+    python = Path(args.python_path)
+    # python.exe sits in the install folder on Windows, bin/python elsewhere.
+    folder = python.parent if IS_WINDOWS else python.parent.parent
+    record = json.loads((folder / "setup-python-main.json").read_text())
+    print(record)
+    assert record["commit"] == args.commit, f"the record is for {record['commit']}"
+    assert record["version"] == args.python_version, (
+        f"the record has version {record['version']}"
+    )
+    assert record["freethreaded"] == args.freethreaded, "freethreaded is wrong"
 
 
 # @lat: [[tests#End-to-end checks#Build cache output]]

@@ -332,6 +332,38 @@ On a miss the commit is built, checked and saved right away, before the step end
 
 If the restored build fails the check, it is built again and saved. A build that fails the check is never saved.
 
+## Install folder reuse
+
+Using a build that is already in the install folder, in [[src/install-record.ts]] and [[src/interpreter.ts#getInterpreter]]. Builds and the cache are faked.
+
+### Record matches only the same build
+
+The record matches only when the commit, the recipe version, the OS release, the architecture and the free-threaded option are all the same. A missing or broken record matches nothing.
+
+### Records the build
+
+After a build works, the record with the version and the time is in the install folder. It is written after the save, so the cache entry never has it.
+
+### A failed record only warns
+
+When the record cannot be written, a warning says so and the good build is still used. The cache entry is not taken for broken.
+
+### Records a restored build
+
+A restored build gets a record once it passed the check, so a later run can reuse it. A restored build that fails the check gets none.
+
+### Uses a folder that holds the build
+
+When the record matches and the build works, the folder is used as it is: nothing is restored, built or deleted, and `build-cache-hit` is `true`.
+
+### Replaces a folder with another build
+
+A record for another commit empties the folder and goes on to the cache as usual.
+
+### Replaces a folder that does not work
+
+When the record matches but the check fails, a warning says so, and the folder is replaced from the cache.
+
 ## Cache cleanup
 
 Deleting old build cache entries, in [[src/cache-cleanup.ts]] and [[src/interpreter.ts#getInterpreter]]. The GitHub API is faked.
@@ -408,9 +440,17 @@ In the end-to-end workflow, the job that builds first saves a fake entry of its 
 
 This checks the real cache API, which the unit tests fake. The check asks `gh` for the entry, so it needs a token with `actions: read`. It is skipped for pull requests from forks, which may not save or delete entries, and for runs that pin a commit, since a pin turns the cleanup off.
 
+### Install record
+
+Only for this action. The install folder has `setup-python-main.json` for the commit and the `python-version` output, with the right free-threaded option.
+
 ### Build cache output
 
-Only for this action. `build-cache-hit` is `true` or `false`, as the test expects. On every system, the end-to-end workflow runs the action a second time on the same commit and expects a hit. On Ubuntu it also expects a hit in a second job.
+Only for this action. `build-cache-hit` is `true` or `false`, as the test expects.
+
+On every system, the end-to-end workflow deletes the install folder, runs the action a second time on the same commit and expects a hit. On Ubuntu it also expects a hit in a second job.
+
+A third run on every system leaves the install folder in place. It must keep a file the workflow put into the folder, and report `build-cache-hit` as `true`.
 
 ### Dependency cache output
 
