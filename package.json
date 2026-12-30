@@ -1,0 +1,28 @@
+{
+  "name": "setup-python-main",
+  "version": "0.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Set up CPython built from the latest commit on its main branch",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "ncc build -o dist/setup src/setup.ts",
+    "format": "prettier --write .",
+    "format-check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@actions/core": "^3.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@vercel/ncc": "^0.45.1",
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

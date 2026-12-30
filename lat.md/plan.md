@@ -184,11 +184,7 @@ The end-to-end jobs build whatever CPython `main` is at that moment. When a job 
 
 ### Code layout
 
-A TypeScript action on Node 24, built like setup-python so its code is easy to port.
-
-- `action.yml` declares the inputs, the outputs and the two entry points: the main step and the post step.
-- `src/` holds the TypeScript. It is bundled into `dist/`, which is committed.
-- Tests and CI are set up as described in [[plan#How it works#Testing]].
+A TypeScript action on Node 24, built like setup-python. See [[development]]. `action.yml` gets a second entry point, the post step, when the dependency cache needs it.
 
 ## Decisions
 
@@ -215,7 +211,7 @@ Nothing is open right now.
 One step ends up as one small commit on `main`. Tick a step in the change that finishes it.
 
 - [x] 1. Set up `lat.md/`, the conventions and this plan.
-- [ ] 2. Scaffold the project: MIT license, `package.json`, TypeScript, a formatter, a test runner with a first unit test, `lat.md/tests.md` for the test specs with the `require-code-mention` front matter, and an `action.yml` that runs a hello-world `dist/`.
+- [x] 2. Scaffold the project: MIT license, `package.json`, TypeScript, a formatter, a test runner with a first unit test, `lat.md/tests.md` for the test specs with the `require-code-mention` front matter, and an `action.yml` that runs a hello-world `dist/`.
 - [ ] 3. Add CI for this repo, on every push to `main` and every pull request: format, types, unit tests, `dist/` up to date, `lat check`.
 - [ ] 4. End-to-end test setup: a workflow that runs the action with `uses: ./` on Ubuntu, macOS and Windows, and the check script from [[plan#How it works#Testing]]. Write the checks that setup-python has to pass too, and run them after the real `actions/setup-python` to prove them right. They do not run against our own action until step 8. Until then it only has to run.
 - [ ] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner, and on macOS on Intel and Windows on arm64.

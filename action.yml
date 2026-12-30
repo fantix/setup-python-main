@@ -1,0 +1,8 @@
+name: 'Setup Python main'
+description: 'Set up CPython built from the latest commit on its main branch.'
+runs:
+  using: 'node24'
+  main: 'dist/setup/index.js'
+branding:
+  icon: 'code'
+  color: 'yellow'
