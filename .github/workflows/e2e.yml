@@ -172,10 +172,18 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh cache list --key "$KEY" --json key --jq '.[].key' | grep -qx "$KEY"
+      # The pip cache misses here and is saved by the post step. The
+      # build-cache-hit job then finds it.
       - uses: ./
         id: setup
         with:
           update-environment: false
+          cache: pip
+          cache-dependency-path: tests/e2e/requirements.txt
+      - name: Install the test requirements
+        env:
+          PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
+        run: '"$PYTHON_PATH" -m pip install -r tests/e2e/requirements.txt'
       - name: Run the checks
         shell: bash
         env:
@@ -183,6 +191,7 @@ jobs:
           PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
           COMMIT: ${{ steps.setup.outputs.commit }}
           BUILD_CACHE_HIT: ${{ steps.setup.outputs.build-cache-hit }}
+          CACHE_HIT: ${{ steps.setup.outputs.cache-hit }}
           STALE_KEY: ${{ steps.stale.outputs.key }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -192,6 +201,7 @@ jobs:
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
+          --cache-hit "$CACHE_HIT" --expect-cache-hit false
           ${STALE_KEY:+--stale-key "$STALE_KEY"}
 
   # The second half: same commit, same cache name, so it must hit. A pull
@@ -216,6 +226,8 @@ jobs:
         id: setup
         with:
           pip-version: '26.0'
+          cache: pip
+          cache-dependency-path: tests/e2e/requirements.txt
       - name: Run the checks
         shell: bash
         env:
@@ -223,12 +235,14 @@ jobs:
           PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
           COMMIT: ${{ steps.setup.outputs.commit }}
           BUILD_CACHE_HIT: ${{ steps.setup.outputs.build-cache-hit }}
+          CACHE_HIT: ${{ steps.setup.outputs.cache-hit }}
         run: >-
           python tests/e2e/check.py
           --python-version "$PYTHON_VERSION"
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit true
+          --cache-hit "$CACHE_HIT" --expect-cache-hit true
           --pip-version 26.0
 
   # Deletes the build cache entries of this run once every job passed. After
@@ -248,10 +262,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          prefix="setup-python-main-build-$SETUP_PYTHON_MAIN_CACHE_NAME-"
-          keys=$(gh cache list --key "$prefix" --limit 100 --json key --jq '.[].key') ||
-            { echo "Could not list the cache entries."; exit 0; }
-          for key in $keys; do
-            echo "Deleting $key"
-            gh cache delete "$key" || true
+          for kind in build pip; do
+            # Every attempt of this run: a re-run of only the failed jobs
+            # keeps the cache name of the attempt it builds on.
+            prefix="setup-python-main-$kind-e2e-${{ github.run_id }}-"
+            keys=$(gh cache list --key "$prefix" --limit 100 --json key --jq '.[].key') ||
+              { echo "Could not list the cache entries."; continue; }
+            for key in $keys; do
+              echo "Deleting $key"
+              gh cache delete "$key" || true
+            done
           done

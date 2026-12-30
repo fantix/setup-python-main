@@ -11,9 +11,9 @@ import { EventEmitter as __WEBPACK_EXTERNAL_MODULE_events_EventEmitter__ } from 
 import { spawn as __WEBPACK_EXTERNAL_MODULE_child_process_spawn__ } from "child_process";
 import { default as __WEBPACK_EXTERNAL_MODULE_assert_default__, ok as __WEBPACK_EXTERNAL_MODULE_assert_ok__ } from "assert";
 import { setTimeout as __WEBPACK_EXTERNAL_MODULE_timers_setTimeout__ } from "timers";
-import { URL as __WEBPACK_EXTERNAL_MODULE_url_URL__, fileURLToPath as __WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__ } from "url";
 import { Readable as __WEBPACK_EXTERNAL_MODULE_stream_Readable__, pipeline as __WEBPACK_EXTERNAL_MODULE_stream_pipeline__ } from "stream";
 import { promisify as __WEBPACK_EXTERNAL_MODULE_util_promisify__ } from "util";
+import { URL as __WEBPACK_EXTERNAL_MODULE_url_URL__, fileURLToPath as __WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__ } from "url";
 import { EOL as __WEBPACK_EXTERNAL_MODULE_node_os_e12349cb_EOL__, default as __WEBPACK_EXTERNAL_MODULE_node_os_e12349cb_default__ } from "node:os";
 import { default as __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_default__, inspect as __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_inspect__, types as __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_types__ } from "node:util";
 import { default as __WEBPACK_EXTERNAL_MODULE_node_process_8d178d73_default__ } from "node:process";
@@ -41531,10 +41531,7 @@ function getDetails() {
 ;// ./node_modules/@actions/core/lib/core.js
 /* unused harmony import specifier */ var core_issue;
 /* unused harmony import specifier */ var core_issueCommand;
-/* unused harmony import specifier */ var core_issueFileCommand;
-/* unused harmony import specifier */ var core_prepareKeyValueMessage;
 /* unused harmony import specifier */ var core_toCommandProperties;
-/* unused harmony import specifier */ var core_toCommandValue;
 /* unused harmony import specifier */ var core_OidcClient;
 var core_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
@@ -41818,9 +41815,9 @@ function group(name, fn) {
 function saveState(name, value) {
     const filePath = process.env['GITHUB_STATE'] || '';
     if (filePath) {
-        return core_issueFileCommand('STATE', core_prepareKeyValueMessage(name, value));
+        return issueFileCommand('STATE', prepareKeyValueMessage(name, value));
     }
-    core_issueCommand('save-state', { name }, core_toCommandValue(value));
+    issueCommand('save-state', { name }, toCommandValue(value));
 }
 /**
  * Gets the value of an state set by this action's main execution.
@@ -41853,705 +41850,6 @@ function getIDToken(aud) {
  */
 
 //# sourceMappingURL=core.js.map
-;// ./src/commit.ts
-
-
-
-const CPYTHON_REPO = 'python/cpython';
-const CPYTHON_BRANCH = 'main';
-// Test-only: pins the commit so a test can be repeated. Not a documented
-// input.
-const PIN_VARIABLE = 'SETUP_PYTHON_MAIN_COMMIT';
-const SHA = /^[0-9a-f]{40}$/;
-const API_TIMEOUT_MS = 10_000;
-function checkSha(sha, source) {
-    const clean = sha.trim().toLowerCase();
-    if (!SHA.test(clean)) {
-        // Cut it short: a proxy can answer with a whole web page.
-        const shown = JSON.stringify(sha.slice(0, 100));
-        throw new Error(`${source} gave ${shown}, not a commit hash.`);
-    }
-    return clean;
-}
-// Asks the GitHub API for the head of main. The "sha" media type makes the
-// API answer with just the hash. The token is only sent when the workflow
-// runs on github.com, so a GitHub Enterprise token stays on its server.
-async function fromApi(token) {
-    const headers = {
-        Accept: 'application/vnd.github.sha',
-        'User-Agent': 'setup-python-main',
-        'X-GitHub-Api-Version': '2022-11-28'
-    };
-    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
-    if (token && server === 'https://github.com') {
-        headers.Authorization = `Bearer ${token}`;
-    }
-    const url = `https://api.github.com/repos/${CPYTHON_REPO}/commits/${CPYTHON_BRANCH}`;
-    const response = await fetch(url, {
-        headers,
-        signal: AbortSignal.timeout(API_TIMEOUT_MS)
-    });
-    if (!response.ok) {
-        throw new Error(`GitHub API answered ${response.status}.`);
-    }
-    return checkSha(await response.text(), 'The GitHub API');
-}
-// Asks the git server directly. Needs no token. Runs outside the checkout,
-// so the settings of the user's repo do not apply.
-async function fromGit() {
-    const ref = `refs/heads/${CPYTHON_BRANCH}`;
-    const { exitCode, stdout, stderr } = await getExecOutput('git', ['ls-remote', `https://github.com/${CPYTHON_REPO}.git`, ref], {
-        silent: true,
-        ignoreReturnCode: true,
-        cwd: __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(),
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-    });
-    if (exitCode !== 0) {
-        throw new Error(`git ls-remote failed with exit code ${exitCode}: ${stderr.trim()}`);
-    }
-    const line = stdout.split('\n').find(l => l.trim().endsWith(ref));
-    if (!line) {
-        throw new Error(`git ls-remote did not list ${ref}.`);
-    }
-    return checkSha(line.split(/\s+/)[0], 'git ls-remote');
-}
-// Finds the commit to build: the pin if set, else the head of main.
-async function findCommit(token) {
-    const pinned = process.env[PIN_VARIABLE];
-    if (pinned) {
-        const sha = checkSha(pinned, PIN_VARIABLE);
-        core_info(`Using the commit pinned by ${PIN_VARIABLE}: ${sha}`);
-        return sha;
-    }
-    try {
-        const sha = await fromApi(token);
-        core_info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
-        return sha;
-    }
-    catch (err) {
-        core_info(`Could not ask the GitHub API for the latest commit: ` +
-            `${err.message} Trying git ls-remote.`);
-    }
-    const sha = await fromGit();
-    core_info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
-    return sha;
-}
-
-;// external "url"
-
-;// ./src/environment.ts
-
-
-
-
-const LEVELS = {
-    alpha: 'alpha',
-    beta: 'beta',
-    candidate: 'rc'
-};
-// Writes the version the way setup-python does, such as 3.16.0-alpha.3,
-// with t added for a free-threaded build.
-function formatVersion(info) {
-    let version = `${info.major}.${info.minor}.${info.micro}`;
-    if (info.releaselevel !== 'final') {
-        const level = LEVELS[info.releaselevel] ?? info.releaselevel;
-        version += `-${level}.${info.serial}`;
-    }
-    return info.freethreaded ? version + 't' : version;
-}
-const VERSION_SCRIPT = `
-import json, sys, sysconfig
-v = sys.version_info
-print(json.dumps({
-    "major": v.major, "minor": v.minor, "micro": v.micro,
-    "releaselevel": v.releaselevel, "serial": v.serial,
-    "freethreaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
-    "userScripts": sysconfig.get_path(
-        "scripts", sysconfig.get_preferred_scheme("user")),
-}))
-`;
-async function readVersion(python) {
-    // -I keeps files in the current folder off sys.path.
-    const { stdout } = await getExecOutput(python, ['-I', '-c', VERSION_SCRIPT], {
-        silent: true
-    });
-    return JSON.parse(stdout);
-}
-// Sets PATH and the variables setup-python sets. userScripts is where
-// pip install --user puts commands; only Windows needs it on PATH.
-function updateEnvironment(dir, platform, userScripts) {
-    exportVariable('pythonLocation', dir);
-    exportVariable('PKG_CONFIG_PATH', dir + '/lib/pkgconfig');
-    // For CMake's FindPython, FindPython2 and FindPython3.
-    exportVariable('Python_ROOT_DIR', dir);
-    exportVariable('Python2_ROOT_DIR', dir);
-    exportVariable('Python3_ROOT_DIR', dir);
-    if (platform === 'linux') {
-        const lib = __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'lib');
-        const current = process.env.LD_LIBRARY_PATH ?? '';
-        if (!current.split(':').includes(lib)) {
-            exportVariable('LD_LIBRARY_PATH', current ? `${lib}:${current}` : lib);
-        }
-    }
-    // addPath puts each folder first, so the last one wins, as in
-    // setup-python.
-    addPath(dir);
-    if (platform === 'win32') {
-        addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'Scripts'));
-        addPath(userScripts);
-    }
-    else {
-        addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
-    }
-}
-// Where the problem matcher is, seen from the folder of the bundle,
-// dist/setup.
-function matcherPath(bundleDir) {
-    return __WEBPACK_EXTERNAL_MODULE_path_join__(bundleDir, '..', '..', '.github', 'python.json');
-}
-// Turns on the problem matcher for Python tracebacks, as setup-python does.
-function addProblemMatcher() {
-    const bundleDir = __WEBPACK_EXTERNAL_MODULE_path_dirname__(__WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__(import.meta.url));
-    core_info(`##[add-matcher]${matcherPath(bundleDir)}`);
-}
-
-;// ./src/pip.ts
-
-
-// major[.minor][.patch], as setup-python takes it.
-const PIP_VERSION = /^\d+(\.\d+)?(\.\d+)?$/;
-function checkPipVersion(version) {
-    if (version && !PIP_VERSION.test(version)) {
-        throw new Error(`Invalid pip-version "${version}". ` +
-            'Give a version in the form major[.minor][.patch].');
-    }
-    return version;
-}
-// Installs the pip version asked for, the way setup-python does. The cached
-// build keeps the pip it was built with.
-async function installPip(python, version) {
-    if (!version) {
-        return;
-    }
-    core_info(`Installing pip ${version}`);
-    // -I keeps files in the current folder off sys.path.
-    await exec(python, [
-        '-I',
-        '-m',
-        'pip',
-        'install',
-        '--upgrade',
-        `pip==${version}`,
-        '--disable-pip-version-check',
-        '--no-warn-script-location'
-    ]);
-}
-
-;// ./src/inputs.ts
-
-
-
-// Systems and architectures the action can build for.
-const SUPPORTED = {
-    linux: ['x64', 'arm64'],
-    darwin: ['arm64'],
-    win32: ['x64']
-};
-const SYSTEM_NAMES = {
-    linux: 'Linux',
-    darwin: 'macOS',
-    win32: 'Windows'
-};
-function systemName(platform) {
-    return SYSTEM_NAMES[platform] ?? platform;
-}
-// Fails unless the runner is one the action can build on, and the
-// architecture input, if given, matches the runner.
-function checkPlatform(platform, runnerArch, requested) {
-    const arches = SUPPORTED[platform];
-    if (!arches || !arches.includes(runnerArch)) {
-        throw new Error(`This action does not support ${systemName(platform)} on ${runnerArch}. ` +
-            'It runs on Linux x64 and arm64, macOS arm64 and Windows x64.');
-    }
-    if (requested && requested !== runnerArch) {
-        throw new Error(`The architecture input is ${requested}, but this runner is ` +
-            `${runnerArch}. The action builds for the runner it runs on, so ` +
-            'leave the input out or set it to match.');
-    }
-    return runnerArch;
-}
-function readInputs(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
-    return {
-        architecture: checkPlatform(platform, runnerArch, getInput('architecture').toLowerCase()),
-        freethreaded: getBooleanInput('freethreaded'),
-        cache: getInput('cache'),
-        cacheDependencyPath: getInput('cache-dependency-path'),
-        // Checked here, so a typo fails before a long build.
-        pipVersion: checkPipVersion(getInput('pip-version')),
-        updateEnvironment: getBooleanInput('update-environment'),
-        token: getInput('token')
-    };
-}
-
-;// ./src/linux.ts
-
-
-
-
-// The apt packages the build needs. Taken from CPython's
-// .github/workflows/posix-deps-apt.sh, without the ones only its tests use,
-// and with the real names of libncurses-dev and libreadline-dev.
-const APT_PACKAGES = [
-    'build-essential',
-    'pkg-config',
-    'libb2-dev',
-    'libbz2-dev',
-    'libffi-dev',
-    'libgdbm-compat-dev',
-    'libgdbm-dev',
-    'liblzma-dev',
-    'libmpdec-dev',
-    'libncurses-dev',
-    'libreadline-dev',
-    'libsqlite3-dev',
-    'libssl-dev',
-    'libzstd-dev',
-    'tk-dev',
-    'uuid-dev',
-    'zlib1g-dev'
-];
-// Picks the packages that dpkg-query did not report as installed. Each
-// line of its output is "<package> <status>".
-function missingPackages(packages, dpkgOutput) {
-    const installed = new Set();
-    for (const line of dpkgOutput.split('\n')) {
-        const [name, ...status] = line.trim().split(/\s+/);
-        if (status.join(' ') === 'install ok installed') {
-            // Multi-arch packages show up as name:arch.
-            installed.add(name.split(':')[0]);
-        }
-    }
-    return packages.filter(p => !installed.has(p));
-}
-// Picks the package names from apt-cache show output.
-function knownPackages(aptCacheOutput) {
-    const known = new Set();
-    for (const line of aptCacheOutput.split('\n')) {
-        const match = /^Package:\s*(\S+)/.exec(line);
-        if (match) {
-            known.add(match[1]);
-        }
-    }
-    return known;
-}
-// Runs an apt command as root. Runners have passwordless sudo. A container
-// job often runs as root and has no sudo. sudo drops the environment, so
-// env sets the variable after sudo.
-function apt(args) {
-    const env = 'DEBIAN_FRONTEND=noninteractive';
-    if (process.getuid?.() === 0) {
-        return exec(args[0], args.slice(1), {
-            env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' }
-        });
-    }
-    // -n: fail at once instead of asking for a password.
-    return exec('sudo', ['-n', 'env', env, ...args]);
-}
-async function installedState() {
-    try {
-        const { stdout } = await getExecOutput('dpkg-query', ['--show', '--showformat=${Package} ${Status}\\n', ...APT_PACKAGES], { silent: true, ignoreReturnCode: true });
-        return stdout;
-    }
-    catch (err) {
-        throw new Error('The Linux build needs dpkg and apt, as on Ubuntu and Debian. ' +
-            err.message);
-    }
-}
-async function installPackages() {
-    startGroup('Install build dependencies');
-    try {
-        const missing = missingPackages(APT_PACKAGES, await installedState());
-        if (missing.length === 0) {
-            core_info('All build dependencies are installed.');
-            return;
-        }
-        await apt(['apt-get', 'update', '-q']);
-        // Some releases lack a package, such as libmpdec-dev on Ubuntu 24.04.
-        // Build without it rather than fail.
-        const { stdout } = await getExecOutput('apt-cache', ['show', '--no-all-versions', ...missing], { silent: true, ignoreReturnCode: true });
-        const known = knownPackages(stdout);
-        const unknown = missing.filter(p => !known.has(p));
-        if (unknown.length > 0) {
-            warning(`apt has no ${unknown.join(', ')} here. The build goes on without ` +
-                'it, so some modules may be missing or slower.');
-        }
-        const toInstall = missing.filter(p => known.has(p));
-        if (toInstall.length > 0) {
-            core_info(`Installing: ${toInstall.join(' ')}`);
-            await apt([
-                'apt-get',
-                'install',
-                '-yq',
-                '--no-install-recommends',
-                ...toInstall
-            ]);
-        }
-    }
-    finally {
-        endGroup();
-    }
-}
-function configureArgs(prefix, freethreaded) {
-    const args = [
-        `--prefix=${prefix}`,
-        '--enable-shared',
-        // So the interpreter finds libpython without LD_LIBRARY_PATH.
-        `LDFLAGS=-Wl,-rpath,${__WEBPACK_EXTERNAL_MODULE_path_join__(prefix, 'lib')}`
-    ];
-    if (freethreaded) {
-        args.push('--disable-gil');
-    }
-    return args;
-}
-// Builds the source in srcDir and installs it into prefix. Run
-// installPackages first.
-async function buildLinux(srcDir, prefix, freethreaded) {
-    const jobs = `-j${__WEBPACK_EXTERNAL_MODULE_os_availableParallelism__()}`;
-    startGroup('Configure');
-    try {
-        await exec('./configure', configureArgs(prefix, freethreaded), {
-            cwd: srcDir
-        });
-    }
-    finally {
-        endGroup();
-    }
-    startGroup('Build');
-    try {
-        await exec('make', [jobs], { cwd: srcDir });
-    }
-    finally {
-        endGroup();
-    }
-    startGroup('Install');
-    try {
-        await exec('make', ['install'], { cwd: srcDir });
-    }
-    finally {
-        endGroup();
-    }
-}
-
-;// ./src/macos.ts
-
-
-
-
-// The Homebrew formulae the build needs, from CPython's Misc/Brewfile. The
-// Brewfile uses aliases such as openssl@3.5, pkg-config and tcl-tk@9. Here
-// they are the canonical names, because brew list prints those, and an alias
-// would count as missing every time. pkgconf must be there: configure finds
-// mpdecimal, xz and zstd through it.
-const BREW_PACKAGES = [
-    'gdbm',
-    'mpdecimal',
-    'openssl@3',
-    'pkgconf',
-    'tcl-tk',
-    'xz',
-    'zstd'
-];
-// Skip what slows brew down and is of no use on a runner.
-const BREW_ENV = {
-    HOMEBREW_NO_AUTO_UPDATE: '1',
-    HOMEBREW_NO_ANALYTICS: '1',
-    HOMEBREW_NO_INSTALL_CLEANUP: '1',
-    HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
-};
-function brewEnv() {
-    return { ...process.env, ...BREW_ENV };
-}
-// Picks the formulae that brew list --versions did not print. Each line of
-// its output is "<formula> <version>...".
-function missingFormulae(formulae, output) {
-    const installed = new Set(output
-        .split('\n')
-        .map(line => line.trim().split(/\s+/)[0])
-        .filter(Boolean));
-    return formulae.filter(f => !installed.has(f));
-}
-async function installBrewPackages() {
-    startGroup('Install build dependencies');
-    try {
-        let output;
-        try {
-            ({ stdout: output } = await getExecOutput('brew', ['list', '--versions', '--formula', ...BREW_PACKAGES], { silent: true, ignoreReturnCode: true, env: brewEnv() }));
-        }
-        catch (err) {
-            throw new Error('The macOS build needs Homebrew. ' + err.message);
-        }
-        const missing = missingFormulae(BREW_PACKAGES, output);
-        if (missing.length === 0) {
-            core_info('All build dependencies are installed.');
-            return;
-        }
-        core_info(`Installing: ${missing.join(' ')}`);
-        await exec('brew', ['install', ...missing], { env: brewEnv() });
-    }
-    finally {
-        endGroup();
-    }
-}
-function macos_configureArgs(prefix, brewPrefix, freethreaded) {
-    const opt = (formula) => __WEBPACK_EXTERNAL_MODULE_path_join__(brewPrefix, 'opt', formula);
-    const args = [
-        `--prefix=${prefix}`,
-        '--enable-shared',
-        `--with-openssl=${opt('openssl@3')}`,
-        // gdbm has no pkg-config file.
-        `GDBM_CFLAGS=-I${opt('gdbm')}/include`,
-        `GDBM_LIBS=-L${opt('gdbm')}/lib -lgdbm`
-    ];
-    if (freethreaded) {
-        args.push('--disable-gil');
-    }
-    return args;
-}
-// Builds the source in srcDir and installs it into prefix. Run
-// installBrewPackages first.
-async function buildMacos(srcDir, prefix, freethreaded) {
-    const { stdout } = await getExecOutput('brew', ['--prefix'], {
-        silent: true,
-        env: brewEnv()
-    });
-    const brewPrefix = stdout.trim();
-    startGroup('Configure');
-    try {
-        await exec('./configure', macos_configureArgs(prefix, brewPrefix, freethreaded), { cwd: srcDir });
-    }
-    finally {
-        endGroup();
-    }
-    startGroup('Build');
-    try {
-        // The make that comes with Xcode is enough.
-        await exec('make', [`-j${__WEBPACK_EXTERNAL_MODULE_os_availableParallelism__()}`], { cwd: srcDir });
-    }
-    finally {
-        endGroup();
-    }
-    startGroup('Install');
-    try {
-        await exec('make', ['install'], { cwd: srcDir });
-    }
-    finally {
-        endGroup();
-    }
-}
-
-;// ./src/windows.ts
-
-
-
-// Parts of the install that Platforms\Windows\layout adds besides the core,
-// to match what make install ships on Linux and macOS. pip is left out
-// here and installed with ensurepip afterwards, so that the pip commands
-// land in Scripts, as in setup-python. alias and alias3 make python.exe and
-// python3.exe.
-const LAYOUT_OPTIONS = [
-    'stable',
-    'tcltk',
-    'idle',
-    'tests',
-    'venv',
-    'dev',
-    'alias',
-    'alias3'
-];
-async function step(name, fn) {
-    startGroup(name);
-    try {
-        await fn();
-    }
-    finally {
-        endGroup();
-    }
-}
-// Nothing to install first: the runner has Visual Studio, and build.bat
-// gets the external libraries, such as OpenSSL, while it builds.
-async function prepareWindows() { }
-// Where build.bat puts the build. A free-threaded build has its own folder.
-function buildDir(srcDir, freethreaded) {
-    return __WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'PCbuild', freethreaded ? 'amd64t' : 'amd64');
-}
-function layoutArgs(srcDir, build, prefix, freethreaded) {
-    const options = freethreaded
-        ? [...LAYOUT_OPTIONS, 'freethreaded']
-        : LAYOUT_OPTIONS;
-    return [
-        __WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'Platforms', 'Windows', 'layout'),
-        '--source',
-        srcDir,
-        '--build',
-        build,
-        '--copy',
-        prefix,
-        ...options.map(o => `--include-${o}`)
-    ];
-}
-// Builds the source in srcDir with build.bat and lays it out in prefix.
-async function buildWindows(srcDir, prefix, freethreaded) {
-    const args = ['-e', '-p', 'x64', '-c', 'Release'];
-    if (freethreaded) {
-        args.push('--disable-gil');
-    }
-    await step('Build', () => exec(__WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'Platforms', 'Windows', 'build.bat'), args, {
-        cwd: srcDir
-    }));
-    const build = buildDir(srcDir, freethreaded);
-    await step('Install', async () => {
-        await exec(__WEBPACK_EXTERNAL_MODULE_path_join__(build, 'python.exe'), layoutArgs(srcDir, build, prefix, freethreaded), { cwd: srcDir });
-        // Installs pip and puts pip.exe, pip3.exe and pip3.X.exe in Scripts.
-        // -I keeps files in the current folder off sys.path.
-        await exec(__WEBPACK_EXTERNAL_MODULE_path_join__(prefix, 'python.exe'), [
-            '-I',
-            '-m',
-            'ensurepip',
-            '--default-pip'
-        ]);
-    });
-}
-
-;// ./src/paths.ts
-
-// The install folder: <tool cache>/cpython-main/<arch>, with -freethreaded
-// added for a free-threaded build. It holds no version and no commit, so it
-// is known before the build and stays the same from one commit to the next.
-function installDir(arch, freethreaded) {
-    const toolCache = process.env.RUNNER_TOOL_CACHE;
-    if (!toolCache) {
-        throw new Error('RUNNER_TOOL_CACHE is not set. Is this a GitHub runner?');
-    }
-    const name = freethreaded ? `${arch}-freethreaded` : arch;
-    return __WEBPACK_EXTERNAL_MODULE_path_join__(toolCache, 'cpython-main', name);
-}
-// Where the build puts the python executable inside the install folder.
-function pythonPath(dir, platform = process.platform) {
-    return platform === 'win32'
-        ? __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'python.exe')
-        : __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin', 'python');
-}
-
-;// ./src/source.ts
-
-
-
-
-// Gets the source of one commit into dir, as a git checkout of a local
-// branch named main. The build reads the commit from .git, so python -VV
-// shows it, like "heads/main:5a24798".
-async function fetchSource(commit, dir) {
-    startGroup(`Fetch CPython ${commit}`);
-    try {
-        __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
-        __WEBPACK_EXTERNAL_MODULE_fs_mkdirSync__(dir, { recursive: true });
-        const git = (...args) => exec('git', args, { cwd: dir });
-        await git('init', '--quiet');
-        await git('fetch', '--quiet', '--depth=1', '--no-tags', `https://github.com/${CPYTHON_REPO}.git`, commit);
-        await git('checkout', '--quiet', '-B', CPYTHON_BRANCH, 'FETCH_HEAD');
-    }
-    finally {
-        endGroup();
-    }
-}
-
-;// ./src/build.ts
-
-
-
-
-
-
-
-
-
-
-// Systems whose build code is written.
-const BUILDS = {
-    linux: { prepare: installPackages, compile: buildLinux },
-    darwin: { prepare: installBrewPackages, compile: buildMacos },
-    win32: { prepare: prepareWindows, compile: buildWindows }
-};
-function checkBuildWritten(platform) {
-    if (!BUILDS[platform]) {
-        throw new Error(`There is no build for ${systemName(platform)}. ` +
-            'This action builds on Linux, macOS and Windows.');
-    }
-}
-async function prepare(platform) {
-    checkBuildWritten(platform);
-    await BUILDS[platform].prepare();
-}
-// Adds the plain names that make install leaves out: python and pip next
-// to python3 and pip3.
-function addPlainNames(binDir) {
-    for (const [name, target] of [
-        ['python', 'python3'],
-        ['pip', 'pip3']
-    ]) {
-        const link = __WEBPACK_EXTERNAL_MODULE_path_join__(binDir, name);
-        if (!__WEBPACK_EXTERNAL_MODULE_fs_existsSync__(link) && __WEBPACK_EXTERNAL_MODULE_fs_existsSync__(__WEBPACK_EXTERNAL_MODULE_path_join__(binDir, target))) {
-            __WEBPACK_EXTERNAL_MODULE_fs_symlinkSync__(target, link);
-        }
-    }
-}
-// Checks that python -VV names the commit, like "(heads/main:5a24798, ...".
-function checkVersionText(text, commit) {
-    const match = /\(\S*?:([0-9a-f]{7,40})[,)]/.exec(text);
-    if (!match || !commit.startsWith(match[1])) {
-        throw new Error(`python -VV does not show commit ${commit.slice(0, 12)}: ${text.trim()}`);
-    }
-}
-// Modules that need system libraries. If one does not import, the build
-// or the libraries on this runner are broken.
-const CHECK_MODULES = [
-    'bz2',
-    'ctypes',
-    'lzma',
-    'sqlite3',
-    'ssl',
-    'zlib'
-];
-// More of them per system. On macOS they come from Homebrew, which changes
-// much faster than the system libraries on Linux.
-const MORE_CHECK_MODULES = {
-    darwin: ['_decimal', '_gdbm', '_zstd']
-};
-function checkModules(platform) {
-    return [...CHECK_MODULES, ...(MORE_CHECK_MODULES[platform] ?? [])];
-}
-// Checks that the interpreter in dir runs, is built from the commit, and
-// can import the modules that need system libraries. Returns its path.
-async function verify(dir, commit, platform) {
-    const python = pythonPath(dir, platform);
-    const { stdout } = await getExecOutput(python, ['-VV']);
-    // -I keeps files in the current folder off sys.path.
-    checkVersionText(stdout, commit);
-    const modules = checkModules(platform).join(', ');
-    await exec(python, ['-I', '-c', `import ${modules}`]);
-    return python;
-}
-// Builds the commit into dir. Call prepare first.
-async function build(commit, inputs, dir, platform) {
-    checkBuildWritten(platform);
-    const srcDir = __WEBPACK_EXTERNAL_MODULE_path_join__(process.env.RUNNER_TEMP || __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(), 'cpython-main-source');
-    await fetchSource(commit, srcDir);
-    // The folder may hold an older build. Start clean.
-    __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
-    await BUILDS[platform].compile(srcDir, dir, inputs.freethreaded);
-    addPlainNames(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
-}
-
 ;// ./node_modules/@actions/glob/lib/internal-glob-options-helper.js
 
 /**
@@ -46398,12 +45696,6 @@ class DefaultGlobber {
 ;// external "util"
 
 ;// ./node_modules/@actions/glob/lib/internal-hash-files.js
-/* unused harmony import specifier */ var internal_hash_files_crypto;
-/* unused harmony import specifier */ var core;
-/* unused harmony import specifier */ var internal_hash_files_fs;
-/* unused harmony import specifier */ var stream;
-/* unused harmony import specifier */ var util;
-/* unused harmony import specifier */ var internal_hash_files_path;
 var internal_hash_files_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
@@ -46430,12 +45722,12 @@ function hashFiles(globber_1, currentWorkspace_1) {
     return internal_hash_files_awaiter(this, arguments, void 0, function* (globber, currentWorkspace, verbose = false) {
         var _a, e_1, _b, _c;
         var _d;
-        const writeDelegate = verbose ? core.info : core.debug;
+        const writeDelegate = verbose ? core_info : core_debug;
         let hasMatch = false;
         const githubWorkspace = currentWorkspace
             ? currentWorkspace
             : ((_d = process.env['GITHUB_WORKSPACE']) !== null && _d !== void 0 ? _d : process.cwd());
-        const result = internal_hash_files_crypto.createHash('sha256');
+        const result = __WEBPACK_EXTERNAL_MODULE_crypto_createHash__('sha256');
         let count = 0;
         try {
             for (var _e = true, _f = internal_hash_files_asyncValues(globber.globGenerator()), _g; _g = yield _f.next(), _a = _g.done, !_a; _e = true) {
@@ -46443,17 +45735,17 @@ function hashFiles(globber_1, currentWorkspace_1) {
                 _e = false;
                 const file = _c;
                 writeDelegate(file);
-                if (!file.startsWith(`${githubWorkspace}${internal_hash_files_path.sep}`)) {
+                if (!file.startsWith(`${githubWorkspace}${__WEBPACK_EXTERNAL_MODULE_path_sep__}`)) {
                     writeDelegate(`Ignore '${file}' since it is not under GITHUB_WORKSPACE.`);
                     continue;
                 }
-                if (internal_hash_files_fs.statSync(file).isDirectory()) {
+                if (__WEBPACK_EXTERNAL_MODULE_fs_statSync__(file).isDirectory()) {
                     writeDelegate(`Skip directory '${file}'.`);
                     continue;
                 }
-                const hash = internal_hash_files_crypto.createHash('sha256');
-                const pipeline = util.promisify(stream.pipeline);
-                yield pipeline(internal_hash_files_fs.createReadStream(file), hash);
+                const hash = __WEBPACK_EXTERNAL_MODULE_crypto_createHash__('sha256');
+                const pipeline = __WEBPACK_EXTERNAL_MODULE_util_promisify__(__WEBPACK_EXTERNAL_MODULE_stream_pipeline__);
+                yield pipeline(__WEBPACK_EXTERNAL_MODULE_fs_createReadStream__(file), hash);
                 result.write(hash.digest());
                 count++;
                 if (!hasMatch) {
@@ -46481,7 +45773,6 @@ function hashFiles(globber_1, currentWorkspace_1) {
 }
 //# sourceMappingURL=internal-hash-files.js.map
 ;// ./node_modules/@actions/glob/lib/glob.js
-/* unused harmony import specifier */ var _hashFiles;
 var glob_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
@@ -46519,7 +45810,7 @@ function glob_hashFiles(patterns_1) {
             followSymbolicLinks = options.followSymbolicLinks;
         }
         const globber = yield create(patterns, { followSymbolicLinks });
-        return _hashFiles(globber, currentWorkspace, verbose);
+        return hashFiles(globber, currentWorkspace, verbose);
     });
 }
 //# sourceMappingURL=glob.js.map
@@ -46744,6 +46035,8 @@ function getRuntimeToken() {
     return token;
 }
 //# sourceMappingURL=cacheUtils.js.map
+;// external "url"
+
 ;// ./node_modules/@typespec/ts-http-runtime/dist/esm/abort-controller/AbortError.js
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
@@ -100358,6 +99651,166 @@ function saveCacheV2(paths_1, key_1, options_1) {
     });
 }
 //# sourceMappingURL=cache.js.map
+;// ./src/commit.ts
+
+
+
+const CPYTHON_REPO = 'python/cpython';
+const CPYTHON_BRANCH = 'main';
+// Test-only: pins the commit so a test can be repeated. Not a documented
+// input.
+const PIN_VARIABLE = 'SETUP_PYTHON_MAIN_COMMIT';
+const SHA = /^[0-9a-f]{40}$/;
+const API_TIMEOUT_MS = 10_000;
+function checkSha(sha, source) {
+    const clean = sha.trim().toLowerCase();
+    if (!SHA.test(clean)) {
+        // Cut it short: a proxy can answer with a whole web page.
+        const shown = JSON.stringify(sha.slice(0, 100));
+        throw new Error(`${source} gave ${shown}, not a commit hash.`);
+    }
+    return clean;
+}
+// Asks the GitHub API for the head of main. The "sha" media type makes the
+// API answer with just the hash. The token is only sent when the workflow
+// runs on github.com, so a GitHub Enterprise token stays on its server.
+async function fromApi(token) {
+    const headers = {
+        Accept: 'application/vnd.github.sha',
+        'User-Agent': 'setup-python-main',
+        'X-GitHub-Api-Version': '2022-11-28'
+    };
+    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
+    if (token && server === 'https://github.com') {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const url = `https://api.github.com/repos/${CPYTHON_REPO}/commits/${CPYTHON_BRANCH}`;
+    const response = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(API_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+        throw new Error(`GitHub API answered ${response.status}.`);
+    }
+    return checkSha(await response.text(), 'The GitHub API');
+}
+// Asks the git server directly. Needs no token. Runs outside the checkout,
+// so the settings of the user's repo do not apply.
+async function fromGit() {
+    const ref = `refs/heads/${CPYTHON_BRANCH}`;
+    const { exitCode, stdout, stderr } = await getExecOutput('git', ['ls-remote', `https://github.com/${CPYTHON_REPO}.git`, ref], {
+        silent: true,
+        ignoreReturnCode: true,
+        cwd: __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(),
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    });
+    if (exitCode !== 0) {
+        throw new Error(`git ls-remote failed with exit code ${exitCode}: ${stderr.trim()}`);
+    }
+    const line = stdout.split('\n').find(l => l.trim().endsWith(ref));
+    if (!line) {
+        throw new Error(`git ls-remote did not list ${ref}.`);
+    }
+    return checkSha(line.split(/\s+/)[0], 'git ls-remote');
+}
+// Finds the commit to build: the pin if set, else the head of main.
+async function findCommit(token) {
+    const pinned = process.env[PIN_VARIABLE];
+    if (pinned) {
+        const sha = checkSha(pinned, PIN_VARIABLE);
+        core_info(`Using the commit pinned by ${PIN_VARIABLE}: ${sha}`);
+        return sha;
+    }
+    try {
+        const sha = await fromApi(token);
+        core_info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
+        return sha;
+    }
+    catch (err) {
+        core_info(`Could not ask the GitHub API for the latest commit: ` +
+            `${err.message} Trying git ls-remote.`);
+    }
+    const sha = await fromGit();
+    core_info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
+    return sha;
+}
+
+;// ./src/environment.ts
+
+
+
+
+const LEVELS = {
+    alpha: 'alpha',
+    beta: 'beta',
+    candidate: 'rc'
+};
+// Writes the version the way setup-python does, such as 3.16.0-alpha.3,
+// with t added for a free-threaded build.
+function formatVersion(info) {
+    let version = `${info.major}.${info.minor}.${info.micro}`;
+    if (info.releaselevel !== 'final') {
+        const level = LEVELS[info.releaselevel] ?? info.releaselevel;
+        version += `-${level}.${info.serial}`;
+    }
+    return info.freethreaded ? version + 't' : version;
+}
+const VERSION_SCRIPT = `
+import json, sys, sysconfig
+v = sys.version_info
+print(json.dumps({
+    "major": v.major, "minor": v.minor, "micro": v.micro,
+    "releaselevel": v.releaselevel, "serial": v.serial,
+    "freethreaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    "userScripts": sysconfig.get_path(
+        "scripts", sysconfig.get_preferred_scheme("user")),
+}))
+`;
+async function readVersion(python) {
+    // -I keeps files in the current folder off sys.path.
+    const { stdout } = await getExecOutput(python, ['-I', '-c', VERSION_SCRIPT], {
+        silent: true
+    });
+    return JSON.parse(stdout);
+}
+// Sets PATH and the variables setup-python sets. userScripts is where
+// pip install --user puts commands; only Windows needs it on PATH.
+function updateEnvironment(dir, platform, userScripts) {
+    exportVariable('pythonLocation', dir);
+    exportVariable('PKG_CONFIG_PATH', dir + '/lib/pkgconfig');
+    // For CMake's FindPython, FindPython2 and FindPython3.
+    exportVariable('Python_ROOT_DIR', dir);
+    exportVariable('Python2_ROOT_DIR', dir);
+    exportVariable('Python3_ROOT_DIR', dir);
+    if (platform === 'linux') {
+        const lib = __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'lib');
+        const current = process.env.LD_LIBRARY_PATH ?? '';
+        if (!current.split(':').includes(lib)) {
+            exportVariable('LD_LIBRARY_PATH', current ? `${lib}:${current}` : lib);
+        }
+    }
+    // addPath puts each folder first, so the last one wins, as in
+    // setup-python.
+    addPath(dir);
+    if (platform === 'win32') {
+        addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'Scripts'));
+        addPath(userScripts);
+    }
+    else {
+        addPath(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
+    }
+}
+// Where the problem matcher is, seen from the folder of the bundle,
+// dist/setup.
+function matcherPath(bundleDir) {
+    return __WEBPACK_EXTERNAL_MODULE_path_join__(bundleDir, '..', '..', '.github', 'python.json');
+}
+// Turns on the problem matcher for Python tracebacks, as setup-python does.
+function addProblemMatcher() {
+    const bundleDir = __WEBPACK_EXTERNAL_MODULE_path_dirname__(__WEBPACK_EXTERNAL_MODULE_url_fileURLToPath__(import.meta.url));
+    core_info(`##[add-matcher]${matcherPath(bundleDir)}`);
+}
+
 ;// ./src/build-cache.ts
 
 
@@ -100455,6 +99908,671 @@ async function saveBuild(dir, key) {
         warning(`Could not save the build: ${err.message}`);
     }
     return false;
+}
+
+;// ./src/pip-cache.ts
+/* unused harmony import specifier */ var cache;
+/* unused harmony import specifier */ var core;
+/* unused harmony import specifier */ var pip_cache_fs;
+// The dependency cache for pip, ported from setup-python.
+
+
+
+
+
+
+
+
+const pip_cache_PREFIX = 'setup-python-main-pip';
+const DEFAULT_DEPENDENCY_PATH = '**/requirements.txt';
+// Used when nothing matches the dependency path, as in setup-python.
+const BACKUP_DEPENDENCY_PATH = '**/pyproject.toml';
+// Names of the values the main step hands to the post step.
+var State;
+(function (State) {
+    State["PRIMARY_KEY"] = "cache-primary-key";
+    State["MATCHED_KEY"] = "cache-matched-key";
+    State["PATHS"] = "cache-paths";
+})(State || (State = {}));
+// Fails unless the cache input is empty or pip, the only one we support.
+function checkCache(packageManager) {
+    if (packageManager && packageManager !== 'pip') {
+        throw new Error(`Caching for '${packageManager}' is not supported. ` +
+            'This action only caches pip.');
+    }
+    return packageManager;
+}
+// Hashes the dependency files, falling back to pyproject.toml. Fails when
+// no file matches, since then there is nothing to key the cache on.
+async function dependencyHash(dependencyPath) {
+    const pattern = dependencyPath || DEFAULT_DEPENDENCY_PATH;
+    const hash = (await glob_hashFiles(pattern)) ||
+        (await glob_hashFiles(BACKUP_DEPENDENCY_PATH));
+    if (!hash) {
+        const files = `${pattern.split('\n').join(',')} or ${BACKUP_DEPENDENCY_PATH}`;
+        throw new Error(`No file in ${process.cwd()} matched [${files}] for pip. Make sure ` +
+            'the repository is checked out, or remove the cache input if there ' +
+            'are no dependencies to cache.');
+    }
+    return hash;
+}
+// The key leaves the commit out, so a newer commit of the same version
+// still finds the cache. The restore key ends with "-" so 3.16.0-alpha.3
+// does not match 3.16.0-alpha.3t.
+function pipCacheKeys(parts) {
+    const name = process.env[CACHE_NAME_VARIABLE];
+    const restoreKey = [pip_cache_PREFIX, ...(name ? [name] : []), parts.osRelease, parts.arch].join('-') +
+        `-python-${parts.version}-`;
+    return { primaryKey: restoreKey + parts.hash, restoreKey };
+}
+// Asks pip for its cache folder. -I keeps files in the current folder off
+// sys.path.
+async function pipCacheDir(python) {
+    const { exitCode, stdout, stderr } = await getExecOutput(python, ['-I', '-m', 'pip', 'cache', 'dir'], { ignoreReturnCode: true, silent: true });
+    if (exitCode !== 0) {
+        throw new Error(`Could not get the pip cache folder: ${stderr.trim() || stdout.trim()}`);
+    }
+    let dir = stdout.trim();
+    if (dir.startsWith('~')) {
+        dir = __WEBPACK_EXTERNAL_MODULE_path_join__(__WEBPACK_EXTERNAL_MODULE_os_homedir__(), dir.slice(1));
+    }
+    return dir;
+}
+// Restores the pip cache and sets the cache-hit output. A failed restore
+// is only a warning, as in setup-python.
+async function restorePipCache(python, parts) {
+    const { primaryKey, restoreKey } = pipCacheKeys(parts);
+    const paths = [await pipCacheDir(python)];
+    saveState(State.PATHS, paths);
+    let matchedKey;
+    try {
+        matchedKey = await restoreCache(paths, primaryKey, [restoreKey]);
+    }
+    catch (err) {
+        warning(`Could not restore the pip cache: ${err.message}`);
+        setOutput('cache-hit', false);
+        return;
+    }
+    saveState(State.PRIMARY_KEY, primaryKey);
+    if (matchedKey) {
+        saveState(State.MATCHED_KEY, matchedKey);
+        core_info(`Cache restored from key: ${matchedKey}`);
+    }
+    else {
+        core_info('pip cache is not found');
+    }
+    setOutput('cache-hit', matchedKey === primaryKey);
+}
+// The post step: saves the pip cache unless the exact key was restored.
+// Problems are warnings, so they do not fail a job that passed.
+async function savePipCache() {
+    const state = core.getState(State.PATHS);
+    const primaryKey = core.getState(State.PRIMARY_KEY);
+    if (!state || !primaryKey) {
+        core.info('The pip cache was not restored, so it is not saved.');
+        return;
+    }
+    const paths = JSON.parse(state);
+    if (!paths.some(p => pip_cache_fs.existsSync(p))) {
+        core.warning(`The pip cache folder does not exist: ${paths.join(', ')}. Maybe ` +
+            'nothing was installed. Remove the cache input if it is not needed.');
+        return;
+    }
+    if (core.getState(State.MATCHED_KEY) === primaryKey) {
+        core.info(`Cache hit on the primary key ${primaryKey}, not saving.`);
+        return;
+    }
+    let cacheId;
+    try {
+        cacheId = await cache.saveCache(paths, primaryKey);
+    }
+    catch (err) {
+        core.warning(`Could not save the pip cache: ${err.message}`);
+        return;
+    }
+    if (cacheId === -1) {
+        // @actions/cache already logged why.
+        return;
+    }
+    core.info(`Cache saved with the key: ${primaryKey}`);
+}
+
+;// ./src/pip.ts
+
+
+// major[.minor][.patch], as setup-python takes it.
+const PIP_VERSION = /^\d+(\.\d+)?(\.\d+)?$/;
+function checkPipVersion(version) {
+    if (version && !PIP_VERSION.test(version)) {
+        throw new Error(`Invalid pip-version "${version}". ` +
+            'Give a version in the form major[.minor][.patch].');
+    }
+    return version;
+}
+// Installs the pip version asked for, the way setup-python does. The cached
+// build keeps the pip it was built with.
+async function installPip(python, version) {
+    if (!version) {
+        return;
+    }
+    core_info(`Installing pip ${version}`);
+    // -I keeps files in the current folder off sys.path.
+    await exec(python, [
+        '-I',
+        '-m',
+        'pip',
+        'install',
+        '--upgrade',
+        `pip==${version}`,
+        '--disable-pip-version-check',
+        '--no-warn-script-location'
+    ]);
+}
+
+;// ./src/inputs.ts
+
+
+
+
+// Systems and architectures the action can build for.
+const SUPPORTED = {
+    linux: ['x64', 'arm64'],
+    darwin: ['arm64'],
+    win32: ['x64']
+};
+const SYSTEM_NAMES = {
+    linux: 'Linux',
+    darwin: 'macOS',
+    win32: 'Windows'
+};
+function systemName(platform) {
+    return SYSTEM_NAMES[platform] ?? platform;
+}
+// Fails unless the runner is one the action can build on, and the
+// architecture input, if given, matches the runner.
+function checkPlatform(platform, runnerArch, requested) {
+    const arches = SUPPORTED[platform];
+    if (!arches || !arches.includes(runnerArch)) {
+        throw new Error(`This action does not support ${systemName(platform)} on ${runnerArch}. ` +
+            'It runs on Linux x64 and arm64, macOS arm64 and Windows x64.');
+    }
+    if (requested && requested !== runnerArch) {
+        throw new Error(`The architecture input is ${requested}, but this runner is ` +
+            `${runnerArch}. The action builds for the runner it runs on, so ` +
+            'leave the input out or set it to match.');
+    }
+    return runnerArch;
+}
+function readInputs(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
+    return {
+        architecture: checkPlatform(platform, runnerArch, getInput('architecture').toLowerCase()),
+        freethreaded: getBooleanInput('freethreaded'),
+        cache: checkCache(getInput('cache')),
+        cacheDependencyPath: getInput('cache-dependency-path'),
+        // Checked here, so a typo fails before a long build.
+        pipVersion: checkPipVersion(getInput('pip-version')),
+        updateEnvironment: getBooleanInput('update-environment'),
+        token: getInput('token')
+    };
+}
+
+;// ./src/linux.ts
+
+
+
+
+// The apt packages the build needs. Taken from CPython's
+// .github/workflows/posix-deps-apt.sh, without the ones only its tests use,
+// and with the real names of libncurses-dev and libreadline-dev.
+const APT_PACKAGES = [
+    'build-essential',
+    'pkg-config',
+    'libb2-dev',
+    'libbz2-dev',
+    'libffi-dev',
+    'libgdbm-compat-dev',
+    'libgdbm-dev',
+    'liblzma-dev',
+    'libmpdec-dev',
+    'libncurses-dev',
+    'libreadline-dev',
+    'libsqlite3-dev',
+    'libssl-dev',
+    'libzstd-dev',
+    'tk-dev',
+    'uuid-dev',
+    'zlib1g-dev'
+];
+// Picks the packages that dpkg-query did not report as installed. Each
+// line of its output is "<package> <status>".
+function missingPackages(packages, dpkgOutput) {
+    const installed = new Set();
+    for (const line of dpkgOutput.split('\n')) {
+        const [name, ...status] = line.trim().split(/\s+/);
+        if (status.join(' ') === 'install ok installed') {
+            // Multi-arch packages show up as name:arch.
+            installed.add(name.split(':')[0]);
+        }
+    }
+    return packages.filter(p => !installed.has(p));
+}
+// Picks the package names from apt-cache show output.
+function knownPackages(aptCacheOutput) {
+    const known = new Set();
+    for (const line of aptCacheOutput.split('\n')) {
+        const match = /^Package:\s*(\S+)/.exec(line);
+        if (match) {
+            known.add(match[1]);
+        }
+    }
+    return known;
+}
+// Runs an apt command as root. Runners have passwordless sudo. A container
+// job often runs as root and has no sudo. sudo drops the environment, so
+// env sets the variable after sudo.
+function apt(args) {
+    const env = 'DEBIAN_FRONTEND=noninteractive';
+    if (process.getuid?.() === 0) {
+        return exec(args[0], args.slice(1), {
+            env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' }
+        });
+    }
+    // -n: fail at once instead of asking for a password.
+    return exec('sudo', ['-n', 'env', env, ...args]);
+}
+async function installedState() {
+    try {
+        const { stdout } = await getExecOutput('dpkg-query', ['--show', '--showformat=${Package} ${Status}\\n', ...APT_PACKAGES], { silent: true, ignoreReturnCode: true });
+        return stdout;
+    }
+    catch (err) {
+        throw new Error('The Linux build needs dpkg and apt, as on Ubuntu and Debian. ' +
+            err.message);
+    }
+}
+async function installPackages() {
+    startGroup('Install build dependencies');
+    try {
+        const missing = missingPackages(APT_PACKAGES, await installedState());
+        if (missing.length === 0) {
+            core_info('All build dependencies are installed.');
+            return;
+        }
+        await apt(['apt-get', 'update', '-q']);
+        // Some releases lack a package, such as libmpdec-dev on Ubuntu 24.04.
+        // Build without it rather than fail.
+        const { stdout } = await getExecOutput('apt-cache', ['show', '--no-all-versions', ...missing], { silent: true, ignoreReturnCode: true });
+        const known = knownPackages(stdout);
+        const unknown = missing.filter(p => !known.has(p));
+        if (unknown.length > 0) {
+            warning(`apt has no ${unknown.join(', ')} here. The build goes on without ` +
+                'it, so some modules may be missing or slower.');
+        }
+        const toInstall = missing.filter(p => known.has(p));
+        if (toInstall.length > 0) {
+            core_info(`Installing: ${toInstall.join(' ')}`);
+            await apt([
+                'apt-get',
+                'install',
+                '-yq',
+                '--no-install-recommends',
+                ...toInstall
+            ]);
+        }
+    }
+    finally {
+        endGroup();
+    }
+}
+function configureArgs(prefix, freethreaded) {
+    const args = [
+        `--prefix=${prefix}`,
+        '--enable-shared',
+        // So the interpreter finds libpython without LD_LIBRARY_PATH.
+        `LDFLAGS=-Wl,-rpath,${__WEBPACK_EXTERNAL_MODULE_path_join__(prefix, 'lib')}`
+    ];
+    if (freethreaded) {
+        args.push('--disable-gil');
+    }
+    return args;
+}
+// Builds the source in srcDir and installs it into prefix. Run
+// installPackages first.
+async function buildLinux(srcDir, prefix, freethreaded) {
+    const jobs = `-j${__WEBPACK_EXTERNAL_MODULE_os_availableParallelism__()}`;
+    startGroup('Configure');
+    try {
+        await exec('./configure', configureArgs(prefix, freethreaded), {
+            cwd: srcDir
+        });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Build');
+    try {
+        await exec('make', [jobs], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Install');
+    try {
+        await exec('make', ['install'], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+}
+
+;// ./src/macos.ts
+
+
+
+
+// The Homebrew formulae the build needs, from CPython's Misc/Brewfile. The
+// Brewfile uses aliases such as openssl@3.5, pkg-config and tcl-tk@9. Here
+// they are the canonical names, because brew list prints those, and an alias
+// would count as missing every time. pkgconf must be there: configure finds
+// mpdecimal, xz and zstd through it.
+const BREW_PACKAGES = [
+    'gdbm',
+    'mpdecimal',
+    'openssl@3',
+    'pkgconf',
+    'tcl-tk',
+    'xz',
+    'zstd'
+];
+// Skip what slows brew down and is of no use on a runner.
+const BREW_ENV = {
+    HOMEBREW_NO_AUTO_UPDATE: '1',
+    HOMEBREW_NO_ANALYTICS: '1',
+    HOMEBREW_NO_INSTALL_CLEANUP: '1',
+    HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+};
+function brewEnv() {
+    return { ...process.env, ...BREW_ENV };
+}
+// Picks the formulae that brew list --versions did not print. Each line of
+// its output is "<formula> <version>...".
+function missingFormulae(formulae, output) {
+    const installed = new Set(output
+        .split('\n')
+        .map(line => line.trim().split(/\s+/)[0])
+        .filter(Boolean));
+    return formulae.filter(f => !installed.has(f));
+}
+async function installBrewPackages() {
+    startGroup('Install build dependencies');
+    try {
+        let output;
+        try {
+            ({ stdout: output } = await getExecOutput('brew', ['list', '--versions', '--formula', ...BREW_PACKAGES], { silent: true, ignoreReturnCode: true, env: brewEnv() }));
+        }
+        catch (err) {
+            throw new Error('The macOS build needs Homebrew. ' + err.message);
+        }
+        const missing = missingFormulae(BREW_PACKAGES, output);
+        if (missing.length === 0) {
+            core_info('All build dependencies are installed.');
+            return;
+        }
+        core_info(`Installing: ${missing.join(' ')}`);
+        await exec('brew', ['install', ...missing], { env: brewEnv() });
+    }
+    finally {
+        endGroup();
+    }
+}
+function macos_configureArgs(prefix, brewPrefix, freethreaded) {
+    const opt = (formula) => __WEBPACK_EXTERNAL_MODULE_path_join__(brewPrefix, 'opt', formula);
+    const args = [
+        `--prefix=${prefix}`,
+        '--enable-shared',
+        `--with-openssl=${opt('openssl@3')}`,
+        // gdbm has no pkg-config file.
+        `GDBM_CFLAGS=-I${opt('gdbm')}/include`,
+        `GDBM_LIBS=-L${opt('gdbm')}/lib -lgdbm`
+    ];
+    if (freethreaded) {
+        args.push('--disable-gil');
+    }
+    return args;
+}
+// Builds the source in srcDir and installs it into prefix. Run
+// installBrewPackages first.
+async function buildMacos(srcDir, prefix, freethreaded) {
+    const { stdout } = await getExecOutput('brew', ['--prefix'], {
+        silent: true,
+        env: brewEnv()
+    });
+    const brewPrefix = stdout.trim();
+    startGroup('Configure');
+    try {
+        await exec('./configure', macos_configureArgs(prefix, brewPrefix, freethreaded), { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Build');
+    try {
+        // The make that comes with Xcode is enough.
+        await exec('make', [`-j${__WEBPACK_EXTERNAL_MODULE_os_availableParallelism__()}`], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Install');
+    try {
+        await exec('make', ['install'], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+}
+
+;// ./src/windows.ts
+
+
+
+// Parts of the install that Platforms\Windows\layout adds besides the core,
+// to match what make install ships on Linux and macOS. pip is left out
+// here and installed with ensurepip afterwards, so that the pip commands
+// land in Scripts, as in setup-python. alias and alias3 make python.exe and
+// python3.exe.
+const LAYOUT_OPTIONS = [
+    'stable',
+    'tcltk',
+    'idle',
+    'tests',
+    'venv',
+    'dev',
+    'alias',
+    'alias3'
+];
+async function step(name, fn) {
+    startGroup(name);
+    try {
+        await fn();
+    }
+    finally {
+        endGroup();
+    }
+}
+// Nothing to install first: the runner has Visual Studio, and build.bat
+// gets the external libraries, such as OpenSSL, while it builds.
+async function prepareWindows() { }
+// Where build.bat puts the build. A free-threaded build has its own folder.
+function buildDir(srcDir, freethreaded) {
+    return __WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'PCbuild', freethreaded ? 'amd64t' : 'amd64');
+}
+function layoutArgs(srcDir, build, prefix, freethreaded) {
+    const options = freethreaded
+        ? [...LAYOUT_OPTIONS, 'freethreaded']
+        : LAYOUT_OPTIONS;
+    return [
+        __WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'Platforms', 'Windows', 'layout'),
+        '--source',
+        srcDir,
+        '--build',
+        build,
+        '--copy',
+        prefix,
+        ...options.map(o => `--include-${o}`)
+    ];
+}
+// Builds the source in srcDir with build.bat and lays it out in prefix.
+async function buildWindows(srcDir, prefix, freethreaded) {
+    const args = ['-e', '-p', 'x64', '-c', 'Release'];
+    if (freethreaded) {
+        args.push('--disable-gil');
+    }
+    await step('Build', () => exec(__WEBPACK_EXTERNAL_MODULE_path_join__(srcDir, 'Platforms', 'Windows', 'build.bat'), args, {
+        cwd: srcDir
+    }));
+    const build = buildDir(srcDir, freethreaded);
+    await step('Install', async () => {
+        await exec(__WEBPACK_EXTERNAL_MODULE_path_join__(build, 'python.exe'), layoutArgs(srcDir, build, prefix, freethreaded), { cwd: srcDir });
+        // Installs pip and puts pip.exe, pip3.exe and pip3.X.exe in Scripts.
+        // -I keeps files in the current folder off sys.path.
+        await exec(__WEBPACK_EXTERNAL_MODULE_path_join__(prefix, 'python.exe'), [
+            '-I',
+            '-m',
+            'ensurepip',
+            '--default-pip'
+        ]);
+    });
+}
+
+;// ./src/paths.ts
+
+// The install folder: <tool cache>/cpython-main/<arch>, with -freethreaded
+// added for a free-threaded build. It holds no version and no commit, so it
+// is known before the build and stays the same from one commit to the next.
+function installDir(arch, freethreaded) {
+    const toolCache = process.env.RUNNER_TOOL_CACHE;
+    if (!toolCache) {
+        throw new Error('RUNNER_TOOL_CACHE is not set. Is this a GitHub runner?');
+    }
+    const name = freethreaded ? `${arch}-freethreaded` : arch;
+    return __WEBPACK_EXTERNAL_MODULE_path_join__(toolCache, 'cpython-main', name);
+}
+// Where the build puts the python executable inside the install folder.
+function pythonPath(dir, platform = process.platform) {
+    return platform === 'win32'
+        ? __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'python.exe')
+        : __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin', 'python');
+}
+
+;// ./src/source.ts
+
+
+
+
+// Gets the source of one commit into dir, as a git checkout of a local
+// branch named main. The build reads the commit from .git, so python -VV
+// shows it, like "heads/main:5a24798".
+async function fetchSource(commit, dir) {
+    startGroup(`Fetch CPython ${commit}`);
+    try {
+        __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
+        __WEBPACK_EXTERNAL_MODULE_fs_mkdirSync__(dir, { recursive: true });
+        const git = (...args) => exec('git', args, { cwd: dir });
+        await git('init', '--quiet');
+        await git('fetch', '--quiet', '--depth=1', '--no-tags', `https://github.com/${CPYTHON_REPO}.git`, commit);
+        await git('checkout', '--quiet', '-B', CPYTHON_BRANCH, 'FETCH_HEAD');
+    }
+    finally {
+        endGroup();
+    }
+}
+
+;// ./src/build.ts
+
+
+
+
+
+
+
+
+
+
+// Systems whose build code is written.
+const BUILDS = {
+    linux: { prepare: installPackages, compile: buildLinux },
+    darwin: { prepare: installBrewPackages, compile: buildMacos },
+    win32: { prepare: prepareWindows, compile: buildWindows }
+};
+function checkBuildWritten(platform) {
+    if (!BUILDS[platform]) {
+        throw new Error(`There is no build for ${systemName(platform)}. ` +
+            'This action builds on Linux, macOS and Windows.');
+    }
+}
+async function prepare(platform) {
+    checkBuildWritten(platform);
+    await BUILDS[platform].prepare();
+}
+// Adds the plain names that make install leaves out: python and pip next
+// to python3 and pip3.
+function addPlainNames(binDir) {
+    for (const [name, target] of [
+        ['python', 'python3'],
+        ['pip', 'pip3']
+    ]) {
+        const link = __WEBPACK_EXTERNAL_MODULE_path_join__(binDir, name);
+        if (!__WEBPACK_EXTERNAL_MODULE_fs_existsSync__(link) && __WEBPACK_EXTERNAL_MODULE_fs_existsSync__(__WEBPACK_EXTERNAL_MODULE_path_join__(binDir, target))) {
+            __WEBPACK_EXTERNAL_MODULE_fs_symlinkSync__(target, link);
+        }
+    }
+}
+// Checks that python -VV names the commit, like "(heads/main:5a24798, ...".
+function checkVersionText(text, commit) {
+    const match = /\(\S*?:([0-9a-f]{7,40})[,)]/.exec(text);
+    if (!match || !commit.startsWith(match[1])) {
+        throw new Error(`python -VV does not show commit ${commit.slice(0, 12)}: ${text.trim()}`);
+    }
+}
+// Modules that need system libraries. If one does not import, the build
+// or the libraries on this runner are broken.
+const CHECK_MODULES = [
+    'bz2',
+    'ctypes',
+    'lzma',
+    'sqlite3',
+    'ssl',
+    'zlib'
+];
+// More of them per system. On macOS they come from Homebrew, which changes
+// much faster than the system libraries on Linux.
+const MORE_CHECK_MODULES = {
+    darwin: ['_decimal', '_gdbm', '_zstd']
+};
+function checkModules(platform) {
+    return [...CHECK_MODULES, ...(MORE_CHECK_MODULES[platform] ?? [])];
+}
+// Checks that the interpreter in dir runs, is built from the commit, and
+// can import the modules that need system libraries. Returns its path.
+async function verify(dir, commit, platform) {
+    const python = pythonPath(dir, platform);
+    const { stdout } = await getExecOutput(python, ['-VV']);
+    // -I keeps files in the current folder off sys.path.
+    checkVersionText(stdout, commit);
+    const modules = checkModules(platform).join(', ');
+    await exec(python, ['-I', '-c', `import ${modules}`]);
+    return python;
+}
+// Builds the commit into dir. Call prepare first.
+async function build(commit, inputs, dir, platform) {
+    checkBuildWritten(platform);
+    const srcDir = __WEBPACK_EXTERNAL_MODULE_path_join__(process.env.RUNNER_TEMP || __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(), 'cpython-main-source');
+    await fetchSource(commit, srcDir);
+    // The folder may hold an older build. Start clean.
+    __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
+    await BUILDS[platform].compile(srcDir, dir, inputs.freethreaded);
+    addPlainNames(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
 }
 
 ;// ./src/cache-cleanup.ts
@@ -100635,6 +100753,21 @@ async function getInterpreter(commit, inputs, platform) {
 
 
 
+
+
+
+// The hash of the dependency files, or '' when there is no dependency
+// cache to restore.
+async function dependencyCacheHash(packageManager, dependencyPath) {
+    if (!packageManager) {
+        return '';
+    }
+    if (!isFeatureAvailable()) {
+        warning('The Actions cache is not available here, so the pip cache is skipped.');
+        return '';
+    }
+    return dependencyHash(dependencyPath);
+}
 // Entry point of the main step. Kept apart from setup.ts so tests can call
 // it without running the action on import.
 async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
@@ -100643,6 +100776,8 @@ async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_
         core_info(`Architecture: ${inputs.architecture}`);
         const commit = await findCommit(inputs.token);
         setOutput('commit', commit);
+        // Hashed before the build, so a missing dependency file fails early.
+        const hash = await dependencyCacheHash(inputs.cache, inputs.cacheDependencyPath);
         const { dir, python, cacheHit } = await getInterpreter(commit, inputs, platform);
         setOutput('build-cache-hit', cacheHit);
         const info = await readVersion(python);
@@ -100654,6 +100789,14 @@ async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_
             updateEnvironment(dir, platform, info.userScripts);
         }
         await installPip(python, inputs.pipVersion);
+        if (hash) {
+            await restorePipCache(python, {
+                osRelease: await osRelease(platform),
+                arch: inputs.architecture,
+                version,
+                hash
+            });
+        }
         addProblemMatcher();
     }
     catch (err) {

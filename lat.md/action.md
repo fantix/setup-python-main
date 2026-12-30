@@ -112,6 +112,18 @@ With `pip-version`, [[src/pip.ts#installPip]] runs `python -m pip install --upgr
 
 The build cache keeps the pip that came with the build, since the save happens before this step.
 
+## Dependency cache
+
+With `cache: pip`, the pip download and wheel cache is kept in the Actions cache, ported from setup-python. Only pip is supported; anything else fails when the inputs are read, see [[src/pip-cache.ts#checkCache]].
+
+[[src/main.ts#run]] hashes the dependency files with [[src/pip-cache.ts#dependencyHash]] before the build, so a missing file fails early. After the pip install, [[src/pip-cache.ts#restorePipCache]] asks the interpreter for its pip cache folder and restores it. `cache-hit` is `true` only on the exact key.
+
+The key from [[src/pip-cache.ts#pipCacheKeys]] has the OS release, the architecture, the `python-version` output and the file hash, but no commit. A wheel built on an older commit of the same version can then be reused, as with `3.x-dev` in setup-python. The `t` of a free-threaded version keeps the two builds apart.
+
+The post step, [[src/post.ts#runPost]], runs only when the job succeeded. [[src/pip-cache.ts#savePipCache]] saves the folder unless the exact key was restored. Problems with the cache service are warnings, never failures.
+
+When the cache service is not available, the pip cache is skipped with a warning.
+
 ## Outputs and environment
 
 After the build, [[src/main.ts#run]] sets the outputs and, unless `update-environment` is `false`, the environment, the way setup-python does.

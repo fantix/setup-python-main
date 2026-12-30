@@ -13,6 +13,7 @@ Examples:
 --commit adds the checks that only hold for this action.
 
 --build-cache-hit with --expect-build-cache-hit checks that output.
+--cache-hit with --expect-cache-hit checks the pip cache output.
 --stale-key checks that the action deleted that build cache entry.
 --freethreaded expects a free-threaded interpreter.
 --pip-version checks that this pip version is installed.
@@ -199,6 +200,30 @@ def built_from_commit(args):
     assert f":{revision}" in version, "python -VV does not show the commit"
 
 
+# @lat: [[tests#End-to-end checks#Dependency cache output]]
+@check(ours=True)
+def dependency_cache_output(args):
+    if args.cache_hit is None:
+        print("Not checked: --cache-hit was not given")
+        return
+    assert args.cache_hit == args.expect_cache_hit, (
+        f"cache-hit is {args.cache_hit!r}, expected {args.expect_cache_hit}"
+    )
+    if args.cache_hit == "true":
+        # The wheel from tests/e2e/requirements.txt, saved by the job that
+        # missed. Its file names are plain text inside the zip.
+        folder = subprocess.run(
+            [args.python_path, "-I", "-m", "pip", "cache", "dir"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        wheel = b"iniconfig-2.3.1.dist-info"
+        assert any(
+            wheel in f.read_bytes() for f in Path(folder).rglob("*") if f.is_file()
+        ), f"{folder} does not hold the iniconfig wheel after a hit"
+
+
 # @lat: [[tests#End-to-end checks#Build cache output]]
 @check(ours=True)
 def build_cache_output(args):
@@ -355,9 +380,13 @@ def main():
     parser.add_argument("--pip-version")
     parser.add_argument("--build-cache-hit")
     parser.add_argument("--expect-build-cache-hit", choices=["true", "false"])
+    parser.add_argument("--cache-hit")
+    parser.add_argument("--expect-cache-hit", choices=["true", "false"])
     args = parser.parse_args()
     if (args.build_cache_hit is None) != (args.expect_build_cache_hit is None):
         parser.error("give both --build-cache-hit and --expect-build-cache-hit")
+    if (args.cache_hit is None) != (args.expect_cache_hit is None):
+        parser.error("give both --cache-hit and --expect-cache-hit")
 
     checks = [
         fn

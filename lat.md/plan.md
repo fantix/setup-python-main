@@ -54,7 +54,7 @@ GitHub already prints a warning when a workflow passes an input that the action 
 
 The three outputs of setup-python, plus two of our own.
 
-`commit` is the full hash of the CPython commit that was built, and `build-cache-hit` is `true` when the interpreter came from the build cache. `python-version`, `python-path` and `commit` are done, see [[action#Outputs and environment]]. `cache-hit` tells whether the dependency cache was hit, as in setup-python.
+`commit` is the full hash of the CPython commit that was built, and `build-cache-hit` is `true` when the interpreter came from the build cache. All are done, see [[action#Outputs and environment]] and [[action#Dependency cache]] for `cache-hit`.
 
 ### Environment
 
@@ -102,9 +102,7 @@ The build cannot be moved to another path, which is why the install path is part
 
 ### Dependency caching
 
-`cache` and `cache-dependency-path` work as in setup-python, for pip only. We port its pip code and the post step that saves the cache.
-
-The key uses the Python version without the commit, the same way setup-python does it for pre-releases. A wheel built on an older commit can then be reused on a newer one. That is the same risk people take today with `3.x-dev`.
+Done, see [[action#Dependency cache]].
 
 ### Testing
 
@@ -166,7 +164,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 12. Windows build on x64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
 - [x] 13. `freethreaded` on all platforms.
 - [x] 14. `pip-version`.
-- [ ] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step. Fail with a clear message when `cache` is anything but `pip`.
+- [x] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step. Fail with a clear message when `cache` is anything but `pip`.
 - [ ] 16. Reuse an install folder that already holds the right commit, for self-hosted runners.
 - [ ] 17. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
 - [ ] 18. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.

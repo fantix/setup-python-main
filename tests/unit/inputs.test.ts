@@ -51,6 +51,14 @@ describe('readInputs', () => {
     }
   );
 
+  // @lat: [[tests#Dependency cache#Fails on another cache before the build]]
+  it('rejects a cache other than pip while reading the inputs', () => {
+    clear = setInputs({cache: 'poetry'});
+    expect(() => readInputs('linux', 'x64')).toThrow(
+      "Caching for 'poetry' is not supported."
+    );
+  });
+
   // @lat: [[tests#Pip version#Fails before the build]]
   it('rejects a bad pip-version while reading the inputs', () => {
     clear = setInputs({'pip-version': 'latest'});
