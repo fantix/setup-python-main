@@ -17,10 +17,16 @@ The npm scripts that build and check the code. Run them before every push.
 
 | Command | What it does |
 | --- | --- |
-| `npm run build` | Bundles `src/` into `dist/` with ncc. Run it after every change to `src/` and commit the result. |
+| `npm run build` | Empties `dist/`, then bundles `src/` into it with ncc. Run it after every change to `src/` and commit the result. |
 | `npm run format` | Formats the code with Prettier. `npm run format-check` only checks. |
 | `npm run typecheck` | Type-checks `src/` and `tests/` with `tsc`. |
 | `npm test` | Runs the unit tests with Vitest. |
 | `lat check` | Checks the links and test specs in `lat.md/`. |
 
 Prettier skips Markdown, because the `lat.md/` files have their own layout rules.
+
+## CI
+
+The workflow [[.github/workflows/ci.yml]] runs on every push to `main`, on every pull request, and by hand from the Actions tab.
+
+It runs the commands above on Ubuntu: format, types, unit tests and `lat check`. Each check runs even when an earlier one failed, so one run shows every problem. It also rebuilds `dist/` and fails if the result differs from what is committed. `lat check` runs a pinned version of lat through `npx`, so its many dependencies stay out of `package.json`.
