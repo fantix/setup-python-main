@@ -1,0 +1,54 @@
+name: End-to-end
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Proves the checks right: they must pass after the real setup-python.
+  setup-python:
+    name: setup-python ${{ matrix.python }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        # A released Python and a pre-release. Move both up when 3.16.0 is out.
+        python: ['3.15', '3.16']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        id: setup
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - name: Run the checks
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ steps.setup.outputs.python-version }}
+          PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
+        run: >-
+          python tests/e2e/check.py
+          --python-version "$PYTHON_VERSION"
+          --python-path "$PYTHON_PATH"
+
+  action:
+    name: action on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./
+        id: setup
