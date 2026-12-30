@@ -6,7 +6,7 @@ How the code is laid out and which commands check it. The action is TypeScript o
 
 Where things live in the repo.
 
-- [[action.yml]] declares the action and its entry point.
+- [[action.yml]] declares the inputs, the outputs and the entry point.
 - [[src]] holds the TypeScript. [[src/setup.ts]] is the main step and only calls [[src/main.ts#run]], so tests can import the code without running it.
 - [[dist]] holds the bundle that the runner executes. It is committed, so `uses: fantix/setup-python-main@<any ref>` works without a build step.
 - [[tests/unit]] holds the unit tests and [[tests/e2e]] the end-to-end check script. Their specs are in [[tests]].
