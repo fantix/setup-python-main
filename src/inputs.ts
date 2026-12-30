@@ -1,5 +1,6 @@
 import * as core from '@actions/core';
 import * as os from 'os';
+import {checkPipVersion} from './pip.js';
 
 export type Arch = 'x64' | 'arm64';
 
@@ -67,7 +68,8 @@ export function readInputs(
     freethreaded: core.getBooleanInput('freethreaded'),
     cache: core.getInput('cache'),
     cacheDependencyPath: core.getInput('cache-dependency-path'),
-    pipVersion: core.getInput('pip-version'),
+    // Checked here, so a typo fails before a long build.
+    pipVersion: checkPipVersion(core.getInput('pip-version')),
     updateEnvironment: core.getBooleanInput('update-environment'),
     token: core.getInput('token')
   };

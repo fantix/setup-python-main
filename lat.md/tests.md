@@ -36,6 +36,10 @@ With `update-environment: false`, the outputs are still set and the problem matc
 
 A system with no build code fails with a clear message that lists the systems the action builds on. The runner check in [[src/inputs.ts#checkPlatform]] already rejects such systems, so this is a second guard.
 
+### Installs the pip version asked for
+
+`pip-version` is passed on to install that pip into the interpreter, after the build or restore.
+
 ### Fails the step on an error
 
 Any error, such as a bad input, marks the step as failed with the error message, instead of crashing the runner.
@@ -75,6 +79,30 @@ macOS on Intel, Windows on arm64 and any other system fail with a message that n
 ### Architecture must match the runner
 
 An `architecture` that differs from the runner fails, because the action does no cross builds.
+
+## Pip version
+
+The `pip-version` input, in [[src/pip.ts]], as in setup-python. The interpreter is faked.
+
+### Takes major, minor and patch
+
+An empty value, or a version like `25`, `25.1` or `25.1.1`, is accepted.
+
+### Rejects other forms
+
+Anything else, such as `latest`, `25.*` or `>=25`, fails with a message that shows the accepted form.
+
+### Fails before the build
+
+A bad `pip-version` fails while the inputs are read, before a build that takes minutes.
+
+### Leaves pip alone without a version
+
+With no `pip-version`, nothing is run, and the pip that came with the build stays.
+
+### Installs that pip
+
+`python -m pip install --upgrade pip==<version>` runs with the interpreter that was set up, as setup-python does it.
 
 ## Finding the commit
 
@@ -331,6 +359,10 @@ Only for this action. `build-cache-hit` is `true` or `false`, as the test expect
 ### Pip runs
 
 `python -m pip --version` works on the interpreter that was set up.
+
+### Pip version asked for
+
+With `pip-version` set, that exact pip is installed. The run that hits the build cache asks for an older pip than the bundled one.
 
 ### Free-threaded when asked
 

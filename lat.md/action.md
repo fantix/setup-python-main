@@ -106,6 +106,12 @@ What can still happen, and why it is fine:
 
 The cleanup covers all branches, not only the current one. An entry for an older commit is of no use to any branch.
 
+## Pip version
+
+With `pip-version`, [[src/pip.ts#installPip]] runs `python -m pip install --upgrade pip==<version>` after the environment is set up, as setup-python does. [[src/pip.ts#checkPipVersion]] checks the form `major[.minor][.patch]` while the inputs are read, so a typo fails before the build.
+
+The build cache keeps the pip that came with the build, since the save happens before this step.
+
 ## Outputs and environment
 
 After the build, [[src/main.ts#run]] sets the outputs and, unless `update-environment` is `false`, the environment, the way setup-python does.

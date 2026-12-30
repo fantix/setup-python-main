@@ -51,6 +51,14 @@ describe('readInputs', () => {
     }
   );
 
+  // @lat: [[tests#Pip version#Fails before the build]]
+  it('rejects a bad pip-version while reading the inputs', () => {
+    clear = setInputs({'pip-version': 'latest'});
+    expect(() => readInputs('linux', 'x64')).toThrow(
+      'Invalid pip-version "latest".'
+    );
+  });
+
   // @lat: [[tests#Inputs#Ignores the case of architecture]]
   it('accepts the architecture in upper case', () => {
     clear = setInputs({architecture: 'ARM64'});

@@ -8,6 +8,7 @@ import {
   updateEnvironment
 } from './environment.js';
 import {readInputs} from './inputs.js';
+import {installPip} from './pip.js';
 import {getInterpreter} from './interpreter.js';
 
 // Entry point of the main step. Kept apart from setup.ts so tests can call
@@ -35,6 +36,7 @@ export async function run(
     if (inputs.updateEnvironment) {
       updateEnvironment(dir, platform, info.userScripts);
     }
+    await installPip(python, inputs.pipVersion);
     addProblemMatcher();
   } catch (err) {
     core.setFailed((err as Error).message);

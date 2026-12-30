@@ -42015,7 +42015,40 @@ function addProblemMatcher() {
     core_info(`##[add-matcher]${matcherPath(bundleDir)}`);
 }
 
+;// ./src/pip.ts
+
+
+// major[.minor][.patch], as setup-python takes it.
+const PIP_VERSION = /^\d+(\.\d+)?(\.\d+)?$/;
+function checkPipVersion(version) {
+    if (version && !PIP_VERSION.test(version)) {
+        throw new Error(`Invalid pip-version "${version}". ` +
+            'Give a version in the form major[.minor][.patch].');
+    }
+    return version;
+}
+// Installs the pip version asked for, the way setup-python does. The cached
+// build keeps the pip it was built with.
+async function installPip(python, version) {
+    if (!version) {
+        return;
+    }
+    core_info(`Installing pip ${version}`);
+    // -I keeps files in the current folder off sys.path.
+    await exec(python, [
+        '-I',
+        '-m',
+        'pip',
+        'install',
+        '--upgrade',
+        `pip==${version}`,
+        '--disable-pip-version-check',
+        '--no-warn-script-location'
+    ]);
+}
+
 ;// ./src/inputs.ts
+
 
 
 // Systems and architectures the action can build for.
@@ -42053,7 +42086,8 @@ function readInputs(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL
         freethreaded: getBooleanInput('freethreaded'),
         cache: getInput('cache'),
         cacheDependencyPath: getInput('cache-dependency-path'),
-        pipVersion: getInput('pip-version'),
+        // Checked here, so a typo fails before a long build.
+        pipVersion: checkPipVersion(getInput('pip-version')),
         updateEnvironment: getBooleanInput('update-environment'),
         token: getInput('token')
     };
@@ -100600,6 +100634,7 @@ async function getInterpreter(commit, inputs, platform) {
 
 
 
+
 // Entry point of the main step. Kept apart from setup.ts so tests can call
 // it without running the action on import.
 async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
@@ -100618,6 +100653,7 @@ async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_
         if (inputs.updateEnvironment) {
             updateEnvironment(dir, platform, info.userScripts);
         }
+        await installPip(python, inputs.pipVersion);
         addProblemMatcher();
     }
     catch (err) {

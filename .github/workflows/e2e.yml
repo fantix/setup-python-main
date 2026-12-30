@@ -210,8 +210,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # Older than the pip that comes with the build, so the change shows,
+      # and installed after the restore.
       - uses: ./
         id: setup
+        with:
+          pip-version: '26.0'
       - name: Run the checks
         shell: bash
         env:
@@ -225,6 +229,7 @@ jobs:
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit true
+          --pip-version 26.0
 
   # Deletes the build cache entries of this run once every job passed. After
   # a failure they stay, so re-running only the failed jobs still works.

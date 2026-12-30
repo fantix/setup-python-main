@@ -15,6 +15,7 @@ Examples:
 --build-cache-hit with --expect-build-cache-hit checks that output.
 --stale-key checks that the action deleted that build cache entry.
 --freethreaded expects a free-threaded interpreter.
+--pip-version checks that this pip version is installed.
 --no-env is for update-environment: false. It checks
 that PATH and the variables were left alone.
 """
@@ -252,6 +253,20 @@ def pip_runs(args):
     assert out.startswith("pip "), f"unexpected output: {out!r}"
 
 
+# @lat: [[tests#End-to-end checks#Pip version asked for]]
+@check
+def pip_version(args):
+    if not args.pip_version:
+        print("Not checked: --pip-version was not given")
+        return
+    from importlib.metadata import version
+
+    installed = version("pip")
+    assert installed == args.pip_version, (
+        f"pip is {installed}, expected {args.pip_version}"
+    )
+
+
 # @lat: [[tests#End-to-end checks#Free-threaded when asked]]
 @check
 def free_threading(args):
@@ -337,6 +352,7 @@ def main():
     parser.add_argument("--no-env", action="store_true")
     parser.add_argument("--freethreaded", action="store_true")
     parser.add_argument("--stale-key")
+    parser.add_argument("--pip-version")
     parser.add_argument("--build-cache-hit")
     parser.add_argument("--expect-build-cache-hit", choices=["true", "false"])
     args = parser.parse_args()
