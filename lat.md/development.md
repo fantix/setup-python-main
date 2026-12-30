@@ -26,6 +26,20 @@ The npm scripts that build and check the code. Run them before every push.
 
 Prettier skips Markdown, because the `lat.md/` files have their own layout rules.
 
+## Testing
+
+Tests are the safety net: if some code turns out sloppy, the behavior still holds. Every change adds the tests for what it builds.
+
+- Unit tests cover logic that needs no build, such as reading inputs, making cache keys, finding the commit and choosing which cache entries to delete. Calls to GitHub, to the cache and to the build tools are faked.
+- End-to-end tests run the real action with `uses: ./` on every supported runner. The check script [[tests/e2e/check.py]] then runs on the interpreter that was set up and checks what a user would see.
+- The checks that should hold for setup-python too also run after the real `actions/setup-python`. If one fails there, the check is wrong. This keeps "works like setup-python" honest.
+
+Each test points at its spec in [[tests]] with an `@lat:` comment, and `lat check` fails when a spec has no test. lat reads these comments only in tracked source files such as `.ts` and `.py`, not in workflow files or under folders whose name starts with a dot. So every end-to-end check lives in the check script, and the workflow only calls it.
+
+End-to-end runs must not share build cache entries with each other or with real use, see [[action#Build cache]].
+
+The end-to-end jobs build whatever CPython `main` is at that moment. When a job fails because `main` itself does not build, that is not our bug. Run it again later, or run the workflow by hand with the last good commit. Do not change our code to work around it.
+
 ## Releases
 
 Publish a GitHub release with a tag like `v1.2.3` on a commit of `main` whose CI is green. The workflow [[.github/workflows/release.yml]] then moves the major tag, such as `v1`, to that commit, so users of `@v1` get it.
