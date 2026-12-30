@@ -1,12 +1,12 @@
 import { createRequire as __WEBPACK_EXTERNAL_createRequire } from "module";
 const __WEBPACK_EXTERNAL_createRequire_require = __WEBPACK_EXTERNAL_createRequire(import.meta.url);
-import { EOL as __WEBPACK_EXTERNAL_MODULE_os_EOL__, arch as __WEBPACK_EXTERNAL_MODULE_os_arch__, default as __WEBPACK_EXTERNAL_MODULE_os_default__ } from "os";
-import "crypto";
-import { constants as __WEBPACK_EXTERNAL_MODULE_fs_constants__, promises as __WEBPACK_EXTERNAL_MODULE_fs_promises__ } from "fs";
+import { EOL as __WEBPACK_EXTERNAL_MODULE_os_EOL__, arch as __WEBPACK_EXTERNAL_MODULE_os_arch__, default as __WEBPACK_EXTERNAL_MODULE_os_default__, tmpdir as __WEBPACK_EXTERNAL_MODULE_os_tmpdir__ } from "os";
+import { randomUUID as __WEBPACK_EXTERNAL_MODULE_crypto_randomUUID__ } from "crypto";
+import { appendFileSync as __WEBPACK_EXTERNAL_MODULE_fs_appendFileSync__, constants as __WEBPACK_EXTERNAL_MODULE_fs_constants__, existsSync as __WEBPACK_EXTERNAL_MODULE_fs_existsSync__, promises as __WEBPACK_EXTERNAL_MODULE_fs_promises__ } from "fs";
 import { basename as __WEBPACK_EXTERNAL_MODULE_path_basename__, delimiter as __WEBPACK_EXTERNAL_MODULE_path_delimiter__, dirname as __WEBPACK_EXTERNAL_MODULE_path_dirname__, extname as __WEBPACK_EXTERNAL_MODULE_path_extname__, join as __WEBPACK_EXTERNAL_MODULE_path_join__, resolve as __WEBPACK_EXTERNAL_MODULE_path_resolve__, sep as __WEBPACK_EXTERNAL_MODULE_path_sep__ } from "path";
 import "http";
 import "https";
-import "string_decoder";
+import { StringDecoder as __WEBPACK_EXTERNAL_MODULE_string_decoder_StringDecoder__ } from "string_decoder";
 import { EventEmitter as __WEBPACK_EXTERNAL_MODULE_events_EventEmitter__ } from "events";
 import { spawn as __WEBPACK_EXTERNAL_MODULE_child_process_spawn__ } from "child_process";
 import "assert";
@@ -28843,10 +28843,6 @@ function escapeProperty(s) {
 ;// external "fs"
 
 ;// ./node_modules/@actions/core/lib/file-command.js
-/* unused harmony import specifier */ var file_command_crypto;
-/* unused harmony import specifier */ var fs;
-/* unused harmony import specifier */ var os;
-/* unused harmony import specifier */ var file_command_toCommandValue;
 // For internal use, subject to change.
 // We use any as a valid input type
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -28859,16 +28855,16 @@ function issueFileCommand(command, message) {
     if (!filePath) {
         throw new Error(`Unable to find environment variable for file command ${command}`);
     }
-    if (!fs.existsSync(filePath)) {
+    if (!__WEBPACK_EXTERNAL_MODULE_fs_existsSync__(filePath)) {
         throw new Error(`Missing file at path: ${filePath}`);
     }
-    fs.appendFileSync(filePath, `${file_command_toCommandValue(message)}${os.EOL}`, {
+    __WEBPACK_EXTERNAL_MODULE_fs_appendFileSync__(filePath, `${toCommandValue(message)}${__WEBPACK_EXTERNAL_MODULE_os_EOL__}`, {
         encoding: 'utf8'
     });
 }
 function prepareKeyValueMessage(key, value) {
-    const delimiter = `ghadelimiter_${file_command_crypto.randomUUID()}`;
-    const convertedValue = file_command_toCommandValue(value);
+    const delimiter = `ghadelimiter_${__WEBPACK_EXTERNAL_MODULE_crypto_randomUUID__()}`;
+    const convertedValue = toCommandValue(value);
     // These should realistically never happen, but just in case someone finds a
     // way to exploit uuid generation let's not allow keys or values that contain
     // the delimiter.
@@ -28878,7 +28874,7 @@ function prepareKeyValueMessage(key, value) {
     if (convertedValue.includes(delimiter)) {
         throw new Error(`Unexpected input: value should not contain the delimiter "${delimiter}"`);
     }
-    return `${key}<<${delimiter}${os.EOL}${convertedValue}${os.EOL}${delimiter}`;
+    return `${key}<<${delimiter}${__WEBPACK_EXTERNAL_MODULE_os_EOL__}${convertedValue}${__WEBPACK_EXTERNAL_MODULE_os_EOL__}${delimiter}`;
 }
 //# sourceMappingURL=file-command.js.map
 ;// external "path"
@@ -30163,7 +30159,7 @@ function toPlatformPath(pth) {
 ;// external "assert"
 
 ;// ./node_modules/@actions/io/lib/io-util.js
-/* unused harmony import specifier */ var io_util_fs;
+/* unused harmony import specifier */ var fs;
 var io_util_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
@@ -30191,7 +30187,7 @@ const IS_WINDOWS = process.platform === 'win32';
  */
 function readlink(fsPath) {
     return io_util_awaiter(this, void 0, void 0, function* () {
-        const result = yield io_util_fs.promises.readlink(fsPath);
+        const result = yield fs.promises.readlink(fsPath);
         // On Windows, restore Node 20 behavior: add trailing backslash to all results
         // since junctions on Windows are always directory links
         if (IS_WINDOWS && !result.endsWith('\\')) {
@@ -31209,8 +31205,6 @@ class ExecState extends __WEBPACK_EXTERNAL_MODULE_events_EventEmitter__ {
 }
 //# sourceMappingURL=toolrunner.js.map
 ;// ./node_modules/@actions/exec/lib/exec.js
-/* unused harmony import specifier */ var StringDecoder;
-/* unused harmony import specifier */ var tr;
 var exec_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
@@ -31234,14 +31228,14 @@ var exec_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arg
  */
 function exec(commandLine, args, options) {
     return exec_awaiter(this, void 0, void 0, function* () {
-        const commandArgs = tr.argStringToArray(commandLine);
+        const commandArgs = argStringToArray(commandLine);
         if (commandArgs.length === 0) {
             throw new Error(`Parameter 'commandLine' cannot be null or empty.`);
         }
         // Path to tool to execute should be first arg
         const toolPath = commandArgs[0];
         args = commandArgs.slice(1).concat(args || []);
-        const runner = new tr.ToolRunner(toolPath, args, options);
+        const runner = new ToolRunner(toolPath, args, options);
         return runner.exec();
     });
 }
@@ -31261,8 +31255,8 @@ function getExecOutput(commandLine, args, options) {
         let stdout = '';
         let stderr = '';
         //Using string decoder covers the case where a mult-byte character is split
-        const stdoutDecoder = new StringDecoder('utf8');
-        const stderrDecoder = new StringDecoder('utf8');
+        const stdoutDecoder = new __WEBPACK_EXTERNAL_MODULE_string_decoder_StringDecoder__('utf8');
+        const stderrDecoder = new __WEBPACK_EXTERNAL_MODULE_string_decoder_StringDecoder__('utf8');
         const originalStdoutListener = (_a = options === null || options === void 0 ? void 0 : options.listeners) === null || _a === void 0 ? void 0 : _a.stdout;
         const originalStdErrListener = (_b = options === null || options === void 0 ? void 0 : options.listeners) === null || _b === void 0 ? void 0 : _b.stderr;
         const stdErrListener = (data) => {
@@ -31363,7 +31357,6 @@ function getDetails() {
 /* unused harmony import specifier */ var core_prepareKeyValueMessage;
 /* unused harmony import specifier */ var core_toCommandValue;
 /* unused harmony import specifier */ var core_toCommandProperties;
-/* unused harmony import specifier */ var core_os;
 /* unused harmony import specifier */ var core_path;
 /* unused harmony import specifier */ var core_OidcClient;
 var core_awaiter = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
@@ -31526,10 +31519,10 @@ function getBooleanInput(name, options) {
 function setOutput(name, value) {
     const filePath = process.env['GITHUB_OUTPUT'] || '';
     if (filePath) {
-        return core_issueFileCommand('OUTPUT', core_prepareKeyValueMessage(name, value));
+        return issueFileCommand('OUTPUT', prepareKeyValueMessage(name, value));
     }
-    process.stdout.write(core_os.EOL);
-    core_issueCommand('set-output', { name }, core_toCommandValue(value));
+    process.stdout.write(__WEBPACK_EXTERNAL_MODULE_os_EOL__);
+    issueCommand('set-output', { name }, toCommandValue(value));
 }
 /**
  * Enables or disables the echoing of commands into stdout for the rest of the step.
@@ -31683,6 +31676,90 @@ function getIDToken(aud) {
  */
 
 //# sourceMappingURL=core.js.map
+;// ./src/commit.ts
+
+
+
+const CPYTHON_REPO = 'python/cpython';
+const CPYTHON_BRANCH = 'main';
+// Test-only: pins the commit so a test can be repeated. Not a documented
+// input.
+const PIN_VARIABLE = 'SETUP_PYTHON_MAIN_COMMIT';
+const SHA = /^[0-9a-f]{40}$/;
+const API_TIMEOUT_MS = 10_000;
+function checkSha(sha, source) {
+    const clean = sha.trim().toLowerCase();
+    if (!SHA.test(clean)) {
+        // Cut it short: a proxy can answer with a whole web page.
+        const shown = JSON.stringify(sha.slice(0, 100));
+        throw new Error(`${source} gave ${shown}, not a commit hash.`);
+    }
+    return clean;
+}
+// Asks the GitHub API for the head of main. The "sha" media type makes the
+// API answer with just the hash. The token is only sent when the workflow
+// runs on github.com, so a GitHub Enterprise token stays on its server.
+async function fromApi(token) {
+    const headers = {
+        Accept: 'application/vnd.github.sha',
+        'User-Agent': 'setup-python-main',
+        'X-GitHub-Api-Version': '2022-11-28'
+    };
+    const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
+    if (token && server === 'https://github.com') {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const url = `https://api.github.com/repos/${CPYTHON_REPO}/commits/${CPYTHON_BRANCH}`;
+    const response = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(API_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+        throw new Error(`GitHub API answered ${response.status}.`);
+    }
+    return checkSha(await response.text(), 'The GitHub API');
+}
+// Asks the git server directly. Needs no token. Runs outside the checkout,
+// so the settings of the user's repo do not apply.
+async function fromGit() {
+    const ref = `refs/heads/${CPYTHON_BRANCH}`;
+    const { exitCode, stdout, stderr } = await getExecOutput('git', ['ls-remote', `https://github.com/${CPYTHON_REPO}.git`, ref], {
+        silent: true,
+        ignoreReturnCode: true,
+        cwd: __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(),
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    });
+    if (exitCode !== 0) {
+        throw new Error(`git ls-remote failed with exit code ${exitCode}: ${stderr.trim()}`);
+    }
+    const line = stdout.split('\n').find(l => l.trim().endsWith(ref));
+    if (!line) {
+        throw new Error(`git ls-remote did not list ${ref}.`);
+    }
+    return checkSha(line.split(/\s+/)[0], 'git ls-remote');
+}
+// Finds the commit to build: the pin if set, else the head of main.
+async function findCommit(token) {
+    const pinned = process.env[PIN_VARIABLE];
+    if (pinned) {
+        const sha = checkSha(pinned, PIN_VARIABLE);
+        info(`Using the commit pinned by ${PIN_VARIABLE}: ${sha}`);
+        return sha;
+    }
+    try {
+        const sha = await fromApi(token);
+        info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
+        return sha;
+    }
+    catch (err) {
+        info(`Could not ask the GitHub API for the latest commit: ` +
+            `${err.message} Trying git ls-remote.`);
+    }
+    const sha = await fromGit();
+    info(`Latest commit on ${CPYTHON_BRANCH}: ${sha}`);
+    return sha;
+}
+
 ;// ./src/inputs.ts
 
 
@@ -31731,12 +31808,15 @@ function readInputs(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL
 
 
 
+
 // Entry point of the main step. Kept apart from setup.ts so tests can call
 // it without running the action on import.
 async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
     try {
         const inputs = readInputs(platform, runnerArch);
         info(`Architecture: ${inputs.architecture}`);
+        const commit = await findCommit(inputs.token);
+        setOutput('commit', commit);
     }
     catch (err) {
         setFailed(err.message);
