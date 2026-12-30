@@ -73,9 +73,11 @@ The Python problem matcher is turned on in every case, as setup-python does.
 
 ### Platforms
 
-GitHub-hosted runners come first: Ubuntu on x64 and arm64, macOS on arm64 and Intel, Windows on x64 and arm64.
+The action builds for the runner it is called on. A job on `macos-latest` gets a macOS build, and a job on `windows-latest` gets a Windows build.
 
-We build Linux first, then macOS, then Windows. Self-hosted runners and jobs that run in a container should work when the build tools are there, but we do not test them.
+The goal is GitHub-hosted Ubuntu on x64 and arm64, macOS on arm64 and Intel, and Windows on x64 and arm64. Each of the three systems needs its own build code. We write that code for Linux first, then macOS, then Windows. Until a system is done, the action fails there with a clear message.
+
+Self-hosted runners and jobs that run in a container should work when the build tools are there, but we do not test them.
 
 ## How it works
 
@@ -93,21 +95,42 @@ Our own tests need to pin a commit so they can be repeated. Read it from an envi
 
 A finished build is stored in the GitHub Actions cache of the repo that runs the action, keyed by the exact commit.
 
-The key is made of a fixed prefix, a recipe version, the OS, the architecture, the runner image version, the build options, the install path and the commit hash. We bump the recipe version when we change how we build.
+The key has two parts. The first part tells build variants apart: a fixed prefix, the OS release such as `ubuntu-24.04`, the architecture, the build options and the install path. The second part goes out of date: a recipe version and the commit hash. We bump the recipe version when we change how we build.
 
 - Only an exact match counts. We never use a build of an older commit.
-- On a hit, unpack and go.
+- On a hit, unpack, then check that the interpreter runs and that modules such as `ssl` and `sqlite3` import. If the check fails, treat it as a miss.
 - On a miss, build, then save right away instead of at the end of the job. A later step that fails must not throw the build away.
-- After a save, delete the entries that match the key up to the commit but have a different commit. One copy per platform and option set is enough.
+- After a save, delete the older entries of the same variant, as described in [[plan#How it works#Cache cleanup]]. One copy per variant is enough.
 
-Deleting needs a token with `actions: write`. When the token cannot do it, skip it without failing. GitHub drops entries that nobody used for 7 days anyway.
+The runner image version is left out of the key on purpose. GitHub rolls a new image out over several days, and jobs land on both versions during that time. With the image version in the key, the two would keep deleting each other's entry. The check after a restore covers the rare case where a system library changed.
 
 Things to keep in mind:
 
 - `main` gets many commits a day, so the cache mostly helps jobs and re-runs that land on the same commit. Most other runs build.
 - GitHub scopes caches by branch. A branch reads its own entries, those of its base branch and those of the default branch.
 - A save can be refused, for example in a pull request from a fork. Treat that as normal and carry on.
-- A restore can fail too. Then build as if it was a miss.
+- A restore can fail too. Empty the install folder and build as if it was a miss.
+
+### Cache cleanup
+
+Deleting old entries has to be safe when many jobs run at once. A key never changes its content, so a race can cost an extra build but can never hand out the wrong interpreter.
+
+The rules:
+
+- On a miss, before the build starts, list the entries of the same variant whose second part differs from ours. These are the only entries we may delete.
+- Delete them after our own save worked. If the build fails or the save is refused, delete nothing. We must not end up with no copy at all.
+- An entry that is already gone when we try to delete it is fine.
+- If we may not list or delete, skip the cleanup without failing. It needs a token with `actions: write`. GitHub drops entries that nobody used for 7 days anyway.
+
+The list is made before the build because two jobs can be on different commits at the same time. Say job A starts on an older commit and finishes after job B, which is on a newer one. If A deleted every other entry after its save, it would delete the newer build of B. An entry that was already there when A started can only be for an older commit, because a build takes minutes. So deleting just those is safe.
+
+What can still happen, and why it is fine:
+
+- Two jobs build the same commit at once. GitHub lets one save and refuses the other. Both builds are the same.
+- A job is downloading an entry while another job deletes it. The restore may fail, and then that job builds.
+- A late job on an older commit saves its entry after a newer job cleaned up. That entry stays until the next build cleans up, or until GitHub drops it.
+
+The cleanup covers all branches, not only the current one. An entry for an older commit is of no use to any branch.
 
 ### Building
 
@@ -127,7 +150,9 @@ The interpreter lives in the runner tool cache at `cpython-main/<arch>`, with `-
 
 The path has no version and no commit in it. We know it before we know anything about the build, and it stays the same from one commit to the next. A self-hosted runner then keeps one copy, and a cached virtualenv keeps pointing at a real interpreter.
 
-A small file in the folder records the commit, the version and the build options. If the folder is already there and the file matches, use it and skip the cache.
+A small file in the folder records the commit, the version, the build options and the build time. If the folder is already there and the file matches, use it and skip the cache.
+
+Because the path is fixed, `pythonLocation` stays the same when the interpreter changes. Some workflows put `pythonLocation` in their own cache keys. The README has to tell them to use the `commit` output instead.
 
 The build cannot be moved to another path, which is why the install path is part of the cache key.
 
@@ -153,7 +178,8 @@ Choices already made, with the reason for each. Change them here first if they t
 
 - **TypeScript, not a composite action.** We need a post step, we want to port setup-python's cache code, and we want unit tests.
 - **`dist/` is committed.** Then `uses: fantix/setup-python-main@<any ref>` works, also for a branch under test. CI makes sure it matches `src/`.
-- **Exact commit only.** The point of the action is the latest `main`. Reusing a build that is a few commits old would hide that.
+- **Exact commit by default.** The point of the action is the latest `main`. An input that allows a slightly older cached build may come later, see [[plan#Later, maybe]].
+- **Fail when `main` does not compile.** A broken `main` is something the user should see. An input that falls back to the last cached build may come later.
 - **One build flavor.** A release build with no PGO or LTO. More flavors mean more cache entries and more ways to break.
 - **Actions cache of the calling repo.** Nothing to host and nothing to trust besides this action.
 - **MIT license.** setup-python is MIT and we copy code from it.
@@ -162,11 +188,7 @@ Choices already made, with the reason for each. Change them here first if they t
 
 Things the repo owner should decide. Each has a default that the steps assume until told otherwise.
 
-- **Shared prebuilt builds.** With an exact-commit cache, most runs build. This repo could build `main` on a schedule and publish the result, and the action could download it when the commit matches. Default: not now, see [[plan#Later, maybe]].
-- **When `main` does not compile.** Fail the step, or fall back to the last cached build with a warning? Default: fail.
-- **`python-version` output.** Plain version such as `3.16.0-alpha.3`, or with the commit added so that it is different for every build? Default: plain, with the commit in its own output.
-- **More build options.** Do we want inputs such as `debug` or `jit`? Default: no.
-- **Marketplace.** List the action there at the first release? Default: no.
+- **`python-version` output.** setup-python documents it as the way to learn which exact version a range such as `3.x` turned into, mostly for `if:` checks. People also put it in their own cache keys. Should it be the plain version such as `3.16.0-alpha.3`, or have the commit added so that it differs for every build? Default: plain, with the commit in its own `commit` output. With the commit added, a cache keyed on it would get a new entry for every CPython commit.
 
 ## Steps
 
@@ -177,10 +199,10 @@ One step is one small commit. Tick a step in the commit that finishes it.
 - [ ] 3. Add CI for this repo: format, types, unit tests, `dist/` up to date, `lat check`.
 - [ ] 4. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner.
 - [ ] 5. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
-- [ ] 6. Linux build: fetch the source at that commit and build it into the install folder. Add an end-to-end workflow for Ubuntu x64 and arm64 that checks `python -VV`, `pip`, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import.
+- [ ] 6. Linux build: fetch the source at that commit and build it into the install folder. Fail with a clear message on macOS and Windows for now. Add an end-to-end workflow for Ubuntu x64 and arm64 that checks `python -VV`, `pip`, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import.
 - [ ] 7. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`.
-- [ ] 8. Build cache: restore by exact key, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit.
-- [ ] 9. Delete old build cache entries after a save. Skip without failing when the token may not delete.
+- [ ] 8. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit.
+- [ ] 9. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
 - [ ] 10. macOS build on arm64 and Intel, with end-to-end tests.
 - [ ] 11. Windows build on x64 and arm64, with end-to-end tests. This includes the Windows `PATH` entries.
 - [ ] 12. `freethreaded` on all platforms.
@@ -189,7 +211,7 @@ One step is one small commit. Tick a step in the commit that finishes it.
 - [ ] 15. Dependency cache for pipenv.
 - [ ] 16. Dependency cache for poetry.
 - [ ] 17. Reuse an install folder that already holds the right commit, for self-hosted runners.
-- [ ] 18. Write the README: usage, how it differs from setup-python, the `actions: write` permission, what build times to expect.
+- [ ] 18. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
 - [ ] 19. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
 - [ ] 20. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.
 
@@ -197,8 +219,9 @@ One step is one small commit. Tick a step in the commit that finishes it.
 
 Ideas that are not part of the plan. Pick one up only after the owner says so.
 
+- An input that allows a cached build up to a given age, for example six hours. Off by default, so the default stays the latest commit. With it, a run that finds a cached build young enough uses it and does not build. The fixed install path, the key layout and the build time in the install folder are there so this can be added.
+- An input that allows falling back to the last cached build when `main` does not compile. Off by default.
+- Inputs for more build options, such as `debug` and `jit`.
 - Prebuilt builds published from this repo on a schedule, so that most runs download instead of build.
-- Falling back to the last cached build when `main` does not compile.
-- `debug` and `jit` build options.
 - `mirror`, for hosts that cannot reach github.com.
 - Cross builds on Windows, so `architecture` can differ from the runner.
