@@ -142,11 +142,15 @@ On a Linux system without `dpkg-query`, the step fails with a message that says 
 
 ### Builds into the install folder
 
-An older build in the install folder is removed first. The result is `bin/python` there, and `python -VV` is run on it.
+An older build in the install folder is removed first. The result has `bin/python` and `bin/python3` there.
 
 ### Adds python and pip
 
 `make install` only makes `python3` and `pip3`. `python` and `pip` are added as links to them.
+
+### Checks the interpreter
+
+The check runs `python -VV` and imports the modules that need system libraries, such as `ssl` and `sqlite3`. It runs after a build and after a restore from the cache.
 
 ### Checks that python -VV shows the commit
 
@@ -180,6 +184,46 @@ On Linux the install `lib` folder goes first in `LD_LIBRARY_PATH`, unless it is 
 
 The matcher path, seen from the bundle in `dist/setup`, is `.github/python.json` in the action, and that file is a matcher for Python tracebacks.
 
+## Build cache
+
+Keys, restore and save in [[src/build-cache.ts]], and the order of steps in [[src/interpreter.ts#getInterpreter]]. The cache is faked.
+
+### Key has a variant and a commit part
+
+The key is the variant part, then the recipe version and the full commit hash. The variant part starts with `setup-python-main-build`.
+
+### Variants get different keys
+
+The OS release, the architecture, the free-threaded option and the install folder each change the variant part. The commit does not.
+
+### Test runs add a name
+
+`SETUP_PYTHON_MAIN_CACHE_NAME` adds a name right after the prefix, so test runs do not share entries.
+
+### Only an exact key is a hit
+
+The cache library matches keys by prefix. Only an entry with exactly our key counts as a hit.
+
+### A failed restore is a miss
+
+An error during the restore is logged as a warning and counts as a miss.
+
+### A refused save is fine
+
+A save that is refused or fails is logged and the step goes on.
+
+### A hit skips the build
+
+On a hit the install folder is emptied, restored and checked, and nothing is built. System packages are still installed first.
+
+### A miss builds and saves at once
+
+On a miss the commit is built, checked and saved right away, before the step ends.
+
+### A broken cached build is a miss
+
+If the restored build fails the check, it is built again and the save is tried. A build that fails the check is never saved.
+
 ## End-to-end checks
 
 What a user sees after the setup step, checked by [[tests/e2e/check.py]] on the interpreter that was set up. The workflow [[.github/workflows/e2e.yml]] runs it.
@@ -211,6 +255,10 @@ Only with `--no-env`, for `update-environment: false`. None of the variables set
 ### Built from the commit
 
 Only for this action. `sys._git` names a revision that is the start of the commit output, and `python -VV` shows it.
+
+### Build cache output
+
+Only for this action. `build-cache-hit` is `true` or `false`, as the test expects. The end-to-end workflow builds a commit in one job and expects a hit in a second job on the same commit.
 
 ### Pip runs
 

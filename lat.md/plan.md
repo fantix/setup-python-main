@@ -78,23 +78,11 @@ Every run asks GitHub for the head of `main`. See [[action#Finding the commit]].
 
 ### Build cache
 
-A finished build is stored in the GitHub Actions cache of the repo that runs the action, keyed by the exact commit.
-
-The key has two parts. The first part tells build variants apart: a fixed prefix, the OS release such as `ubuntu-24.04`, the architecture, the build options and the install path. The second part goes out of date: a recipe version and the commit hash. We bump the recipe version when we change how we build.
-
-- Only an exact match counts. We never use a build of an older commit.
-- On a hit, unpack, then check that the interpreter runs and that modules such as `ssl` and `sqlite3` import. If the check fails, treat it as a miss.
-- On a miss, build, then save right away instead of at the end of the job. A later step that fails must not throw the build away.
-- After a save, delete the older entries of the same variant, as described in [[plan#How it works#Cache cleanup]]. One copy per variant is enough.
-
-The runner image version is left out of the key on purpose. GitHub rolls a new image out over several days, and jobs land on both versions during that time. With the image version in the key, the two would keep deleting each other's entry. The check after a restore covers the rare case where a system library changed.
-
-Things to keep in mind:
+See [[action#Build cache]]. Things to keep in mind:
 
 - `main` gets many commits a day, so the cache mostly helps jobs and re-runs that land on the same commit. Most other runs build.
 - GitHub scopes caches by branch. A branch reads its own entries, those of its base branch and those of the default branch.
-- A save can be refused, for example in a pull request from a fork. Treat that as normal and carry on.
-- A restore can fail too. Empty the install folder and build as if it was a miss.
+- After a save, delete the older entries of the same variant, as described in [[plan#How it works#Cache cleanup]]. One copy per variant is enough.
 
 ### Cache cleanup
 
@@ -156,7 +144,7 @@ lat reads these comments only in tracked source files such as `.ts` and `.py`, a
 
 CI runs on every push to `main` and on every pull request. It checks formatting, types, unit tests, that `dist/` is up to date, `lat check`, and the end-to-end tests. The end-to-end jobs build CPython, so they take minutes. Where a test needs the same commit twice, it pins the commit.
 
-End-to-end runs must not share build cache entries with each other or with real use. A test-only variable adds a name to the first part of the cache key. Each run sets it to something of its own, such as the run id. Then it builds for real, gets its own hits, and cleans up only its own entries.
+End-to-end runs must not share build cache entries with each other or with real use, see [[action#Build cache]].
 
 The end-to-end jobs build whatever CPython `main` is at that moment. When a job fails because `main` itself does not build, that is not our bug. Run it again later, or pin the last good commit for that run. The end-to-end workflow takes an optional commit for days like that, see [[action#Finding the commit]]. Do not change our code to work around it.
 
@@ -196,7 +184,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
 - [x] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
 - [x] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
-- [ ] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
+- [x] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
 - [ ] 10. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
 - [ ] 11. macOS build on arm64, passing the same end-to-end checks.
 - [ ] 12. Windows build on x64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
