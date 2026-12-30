@@ -20,6 +20,14 @@ With the default inputs on a supported runner, the step does not fail.
 
 The commit that was found is set as the `commit` output.
 
+### Builds the commit it found
+
+The commit from [[src/commit.ts#findCommit]] is passed to [[src/build.ts#build]] with the inputs and the system.
+
+### Fails early where no build is written
+
+On macOS and Windows the step fails with a clear message before it looks for a commit, because their build code is not written yet.
+
 ### Fails the step on an error
 
 Any error, such as a bad input, marks the step as failed with the error message, instead of crashing the runner.
@@ -100,11 +108,57 @@ A full hash in `SETUP_PYTHON_MAIN_COMMIT` is used as is, in lower case, without 
 
 A pin that is not a full 40-character hash fails, so a test never builds something it did not mean to.
 
+## Building
+
+Fetching the source and building it, in [[src/build.ts]], [[src/source.ts]] and [[src/linux.ts]]. Commands are faked.
+
+### Fetches one commit as branch main
+
+The source folder is emptied, then gets only the wanted commit, checked out as a local branch named `main`. The build reads `.git`, so `python -VV` shows `heads/main:<short hash>`.
+
+### Installs only missing packages
+
+`dpkg-query` tells which apt packages are installed. Only the others are installed, with `sudo -n env` unless the job runs as root, and with `DEBIAN_FRONTEND=noninteractive`. When nothing is missing, apt does not run at all.
+
+### Skips packages apt does not have
+
+A package that apt does not know on this release, such as `libmpdec-dev` on some Ubuntu 24.04 runners, is left out with a warning. The others are still installed.
+
+### Says when dpkg is missing
+
+On a Linux system without `dpkg-query`, the step fails with a message that says the build needs dpkg and apt.
+
+### Configures a shared build with an rpath
+
+`configure` gets the install folder as prefix, `--enable-shared`, and an rpath to the install `lib` folder, so the interpreter finds `libpython` without `LD_LIBRARY_PATH`.
+
+### Builds into the install folder
+
+An older build in the install folder is removed first. The result is `bin/python` there, and `python -VV` is run on it.
+
+### Adds python and pip
+
+`make install` only makes `python3` and `pip3`. `python` and `pip` are added as links to them.
+
+### Checks that python -VV shows the commit
+
+The short hash in the `python -VV` text must be the start of the commit we wanted.
+
+### Fails when the build shows another commit
+
+If `python -VV` shows another commit, the step fails.
+
+### Install folder has no version in it
+
+The install folder is `cpython-main/<arch>` in the runner tool cache, with `-freethreaded` added to the arch for a free-threaded build.
+
 ## End-to-end checks
 
 What a user sees after the setup step, checked by [[tests/e2e/check.py]] on the interpreter that was set up. The workflow [[.github/workflows/e2e.yml]] runs it.
 
 The checks also run after the real `actions/setup-python` with a released Python and a pre-release. If one fails there, the check is wrong.
+
+Some checks only look at the interpreter itself. `--build-only` runs just those. Checks that only hold for this action run only when `--commit` is given.
 
 ### PATH has the install folders
 
@@ -121,6 +175,14 @@ The `python` executable in `pythonLocation` is the running interpreter. `Python_
 ### Outputs describe the interpreter
 
 `python-version` is written the way setup-python writes it, such as `3.16.0-alpha.3`, with `t` added for a free-threaded build. `python-path` is an absolute path to the running interpreter.
+
+### Built from the commit
+
+Only for this action. `sys._git` names a revision that is the start of the commit output, and `python -VV` shows it.
+
+### Pip runs
+
+`python -m pip --version` works on the interpreter that was set up.
 
 ### Usual modules import
 

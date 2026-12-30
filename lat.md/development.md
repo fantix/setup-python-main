@@ -31,4 +31,4 @@ The workflow [[.github/workflows/ci.yml]] runs on every push to `main`, on every
 
 It runs the commands above on Ubuntu: format, types, unit tests and `lat check`. Each check runs even when an earlier one failed, so one run shows every problem. It also rebuilds `dist/` and fails if the result differs from what is committed. `lat check` runs a pinned version of lat through `npx`, so its many dependencies stay out of `package.json`.
 
-The workflow [[.github/workflows/e2e.yml]] runs the end-to-end checks, see [[tests#End-to-end checks]]. For now it runs them only after the real setup-python, with Python 3.15 and the 3.16 pre-release, and runs this action without checks.
+The workflow [[.github/workflows/e2e.yml]] runs the end-to-end checks, see [[tests#End-to-end checks]]. It runs them after the real setup-python, with Python 3.15 and the 3.16 pre-release. It runs this action on Linux and the build checks on the interpreter in the install folder. On macOS and Windows it checks that the action fails, since their builds are not written yet.
