@@ -100217,7 +100217,121 @@ async function saveBuild(dir, key) {
     return false;
 }
 
+;// ./src/cache-cleanup.ts
+
+// The rest of a key after its variant part: the recipe version and the
+// commit, see cacheKey.
+const SECOND_PART = /^r(\d+)-[0-9a-f]{40}$/;
+function recipeNumber(key, prefix) {
+    if (!key.startsWith(prefix)) {
+        return undefined;
+    }
+    const match = SECOND_PART.exec(key.slice(prefix.length));
+    return match ? Number(match[1]) : undefined;
+}
+// Picks the entries we may delete: the same variant, another commit, and
+// the same recipe version or an older one. A newer recipe belongs to a newer
+// version of this action that may run next to us, so it is left alone.
+// Called before the build, so every entry it picks was already there when
+// this job started, and so is for an older commit.
+function staleEntries(entries, variant, ourKey) {
+    const prefix = `${variant}-`;
+    const ours = recipeNumber(ourKey, prefix);
+    if (ours === undefined) {
+        return [];
+    }
+    return entries.filter(e => {
+        const recipe = recipeNumber(e.key, prefix);
+        return e.key !== ourKey && recipe !== undefined && recipe <= ours;
+    });
+}
+class NotAllowed extends Error {
+}
+function api(token) {
+    const base = process.env.GITHUB_API_URL || 'https://api.github.com';
+    const repo = process.env.GITHUB_REPOSITORY;
+    if (!repo || !token) {
+        return undefined;
+    }
+    return async (method, path) => {
+        const response = await fetch(`${base}/repos/${repo}/actions/caches${path}`, {
+            method,
+            headers: {
+                Accept: 'application/vnd.github+json',
+                Authorization: `Bearer ${token}`,
+                'User-Agent': 'setup-python-main',
+                'X-GitHub-Api-Version': '2022-11-28'
+            },
+            signal: AbortSignal.timeout(30_000)
+        });
+        if (response.status === 401 || response.status === 403) {
+            throw new NotAllowed(`GitHub API answered ${response.status}.`);
+        }
+        return response;
+    };
+}
+// Lists the entries whose key starts with prefix, on every branch.
+async function listEntries(token, prefix) {
+    const call = api(token);
+    if (!call) {
+        info('No token, so old build cache entries are not cleaned up.');
+        return undefined;
+    }
+    const entries = [];
+    try {
+        for (let page = 1;; page++) {
+            const query = new URLSearchParams({
+                key: prefix,
+                per_page: '100',
+                page: `${page}`
+            });
+            const response = await call('GET', `?${query}`);
+            if (!response.ok) {
+                throw new Error(`GitHub API answered ${response.status}.`);
+            }
+            const body = (await response.json());
+            entries.push(...body.actions_caches.map(({ id, key }) => ({ id, key })));
+            // Stop at a short page, and after 1000 entries in any case.
+            if (body.actions_caches.length < 100 || page >= 10) {
+                return entries;
+            }
+        }
+    }
+    catch (err) {
+        info(`Could not list old build cache entries, so they are not cleaned up: ` +
+            err.message);
+        return undefined;
+    }
+}
+// Deletes the entries. One that is already gone is fine. Never fails the
+// step.
+async function deleteEntries(token, entries) {
+    const call = api(token);
+    if (!call) {
+        return;
+    }
+    for (const entry of entries) {
+        try {
+            const response = await call('DELETE', `/${entry.id}`);
+            if (response.ok || response.status === 404) {
+                info(`Deleted old build cache entry ${entry.key}`);
+            }
+            else {
+                info(`Could not delete ${entry.key}: ${response.status}`);
+            }
+        }
+        catch (err) {
+            info(`Could not delete old build cache entries: ${err.message}`);
+            if (err instanceof NotAllowed) {
+                return;
+            }
+        }
+    }
+}
+
 ;// ./src/interpreter.ts
+
+
 
 
 
@@ -100229,30 +100343,47 @@ async function getInterpreter(commit, inputs, platform) {
     const dir = installDir(inputs.architecture, inputs.freethreaded);
     // The interpreter links against these, so they are needed on a hit too.
     await prepare(platform);
-    const key = cacheKey({
+    const parts = {
         osRelease: await osRelease(platform),
         arch: inputs.architecture,
         freethreaded: inputs.freethreaded,
         installDir: dir,
         commit
-    });
+    };
+    const variant = variantKey(parts);
+    const key = cacheKey(parts);
     // Never unpack over an older build.
     __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
+    let broken = false;
     if (await restoreBuild(dir, key)) {
         try {
             const python = await verify(dir, commit, platform);
             return { dir, python, cacheHit: true };
         }
         catch (err) {
+            broken = true;
             warning(`The cached build does not work, so it is built again: ` +
                 err.message);
         }
+    }
+    // List before the build. Every entry of this variant that is already
+    // there is for an older commit, so it is safe to delete after our save.
+    // A test that pins an old commit must not delete newer builds.
+    const entries = process.env[PIN_VARIABLE]
+        ? undefined
+        : await listEntries(inputs.token, `${variant}-`);
+    if (broken && entries) {
+        // The cache does not take a second entry with the same key.
+        await deleteEntries(inputs.token, entries.filter(e => e.key === key));
     }
     await build(commit, inputs, dir, platform);
     const python = await verify(dir, commit, platform);
     // Save now, not at the end of the job, so a later failing step does not
     // throw the build away.
-    await saveBuild(dir, key);
+    if ((await saveBuild(dir, key)) && entries) {
+        // Only after our save worked, so there is always a copy left.
+        await deleteEntries(inputs.token, staleEntries(entries, variant, key));
+    }
     return { dir, python, cacheHit: false };
 }
 

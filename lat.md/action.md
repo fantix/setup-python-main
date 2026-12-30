@@ -46,7 +46,7 @@ A finished build is stored in the GitHub Actions cache of the repo that runs the
 
 1. Install the system packages.
 2. Empty the install folder and restore the entry with exactly our key, see [[src/build-cache.ts#restoreBuild]]. A failed restore is a miss.
-3. On a hit, check the build with [[src/build.ts#verify]]. If the check fails, treat it as a miss. The cache does not take a second entry with the same key, so the broken one stays until GitHub drops it.
+3. On a hit, check the build with [[src/build.ts#verify]]. If the check fails, treat it as a miss. The cache does not take a second entry with the same key, so the broken entry is deleted before the save, when the token allows it.
 4. On a miss, build, check, and save right away with [[src/build-cache.ts#saveBuild]], not at the end of the job, so a later failing step does not throw the build away. A refused save, for example in a pull request from a fork, is fine.
 
 The `build-cache-hit` output tells which way it went.
@@ -56,6 +56,31 @@ The `build-cache-hit` output tells which way it went.
 The runner image version is left out of the key on purpose. GitHub rolls a new image out over several days, and jobs land on both versions during that time. With the image version in the key, the two would keep deleting each other's entry. The check after a restore covers the rare case where a system library changed.
 
 Tests add a name to the first part with the `SETUP_PYTHON_MAIN_CACHE_NAME` variable, see [[src/build-cache.ts#CACHE_NAME_VARIABLE]]. It is not a documented input. Each end-to-end run sets it to something of its own, and its last job deletes the run's entries once every job passed. A pull request from a fork may not save to the cache, so the end-to-end test that expects a hit is skipped there.
+
+## Cache cleanup
+
+After a save, the older entries of the same variant are deleted. One copy per variant is enough. [[src/cache-cleanup.ts]] does it with the GitHub API and the `token` input.
+
+Deleting has to be safe when many jobs run at once. A key never changes its content, so a race can cost an extra build but can never hand out the wrong interpreter.
+
+The rules:
+
+- On a miss, before the build starts, [[src/cache-cleanup.ts#listEntries]] lists the entries whose key starts with our variant part. [[src/cache-cleanup.ts#staleEntries]] keeps those with another commit and the same or an older recipe version. These are the only entries we may delete. A newer recipe version belongs to a newer version of this action that may run in the same repo, so it is left alone.
+- Delete them after our own save worked. If the build fails or the save is refused, delete nothing. We must not end up with no copy at all.
+- An entry that is already gone when we try to delete it is fine.
+- If we may not list or delete, skip the cleanup without failing. It needs a token with `actions: write`. GitHub drops entries that nobody used for 7 days anyway.
+- A broken entry with our own key is deleted before the build, so the save can replace it. This deletes our key on every branch. If the check failed because of the runner and not the entry, that costs a rebuild, but nothing worse.
+- With the test-only commit pin, nothing is cleaned up, so a test on an old commit cannot delete newer builds.
+
+The list is made before the build because two jobs can be on different commits at the same time. Say job A starts on an older commit and finishes after job B, which is on a newer one. If A deleted every other entry after its save, it would delete the newer build of B. An entry that was already there when A started can only be for an older commit, because a build takes minutes. So deleting just those is safe.
+
+What can still happen, and why it is fine:
+
+- Two jobs build the same commit at once. GitHub lets one save and refuses the other. Both builds are the same.
+- A job is downloading an entry while another job deletes it. The restore may fail, and then that job builds.
+- A late job on an older commit saves its entry after a newer job cleaned up. That entry stays until the next build cleans up, or until GitHub drops it.
+
+The cleanup covers all branches, not only the current one. An entry for an older commit is of no use to any branch.
 
 ## Outputs and environment
 

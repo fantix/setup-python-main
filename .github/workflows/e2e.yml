@@ -113,20 +113,57 @@ jobs:
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
 
-  # Also the first half of the build cache test: it must build.
+  # Also the first half of the build cache test: it must build. And the
+  # cleanup test: an older entry of its variant must be gone afterwards.
   no-environment:
     name: update-environment false on ubuntu-latest
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # For the cleanup of old build cache entries.
+      actions: write
     outputs:
       commit: ${{ steps.setup.outputs.commit }}
       # Passed on, so re-running only the failed jobs still finds the entry.
       cache-name: ${{ env.SETUP_PYTHON_MAIN_CACHE_NAME }}
     env:
       SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
+      # The cleanup test needs a run that may save and delete entries, which
+      # a pull request from a fork may not, and no pinned commit, since a
+      # pin turns the cleanup off.
+      TEST_CLEANUP: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && inputs.commit == '' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # Same layout as cacheKey in src/build-cache.ts, for an older commit.
+      - name: Make an older build cache entry
+        id: stale
+        if: ${{ env.TEST_CLEANUP == 'true' }}
+        run: |
+          . /etc/os-release
+          dir="$RUNNER_TOOL_CACHE/cpython-main/x64"
+          hash=$(printf %s "$dir" | sha256sum | cut -c1-12)
+          commit=$(printf '0%.0s' $(seq 40))
+          key="setup-python-main-build-$SETUP_PYTHON_MAIN_CACHE_NAME-$ID-$VERSION_ID-x64-default-$hash-r1-$commit"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/stale"
+          echo stale > "$RUNNER_TEMP/stale/file"
+      - uses: actions/cache/save@v6
+        if: ${{ env.TEST_CLEANUP == 'true' }}
+        with:
+          path: ${{ runner.temp }}/stale
+          key: ${{ steps.stale.outputs.key }}
+      # The save only warns when it fails. Make sure the entry is there, so
+      # the check below cannot pass because it never existed.
+      - name: Check that the older entry was saved
+        if: ${{ env.TEST_CLEANUP == 'true' }}
+        env:
+          KEY: ${{ steps.stale.outputs.key }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --key "$KEY" --json key --jq '.[].key' | grep -qx "$KEY"
       - uses: ./
         id: setup
         with:
@@ -138,12 +175,16 @@ jobs:
           PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
           COMMIT: ${{ steps.setup.outputs.commit }}
           BUILD_CACHE_HIT: ${{ steps.setup.outputs.build-cache-hit }}
+          STALE_KEY: ${{ steps.stale.outputs.key }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: >-
           "$PYTHON_PATH" tests/e2e/check.py --no-env
           --python-version "$PYTHON_VERSION"
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
+          ${STALE_KEY:+--stale-key "$STALE_KEY"}
 
   # The second half: same commit, same cache name, so it must hit. A pull
   # request from a fork may not save to the cache, so it is skipped there.
