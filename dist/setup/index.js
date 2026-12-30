@@ -1,6 +1,6 @@
 import { createRequire as __WEBPACK_EXTERNAL_createRequire } from "module";
 const __WEBPACK_EXTERNAL_createRequire_require = __WEBPACK_EXTERNAL_createRequire(import.meta.url);
-import { EOL as __WEBPACK_EXTERNAL_MODULE_os_EOL__, default as __WEBPACK_EXTERNAL_MODULE_os_default__ } from "os";
+import { EOL as __WEBPACK_EXTERNAL_MODULE_os_EOL__, arch as __WEBPACK_EXTERNAL_MODULE_os_arch__, default as __WEBPACK_EXTERNAL_MODULE_os_default__ } from "os";
 import "crypto";
 import { constants as __WEBPACK_EXTERNAL_MODULE_fs_constants__, promises as __WEBPACK_EXTERNAL_MODULE_fs_promises__ } from "fs";
 import { basename as __WEBPACK_EXTERNAL_MODULE_path_basename__, delimiter as __WEBPACK_EXTERNAL_MODULE_path_delimiter__, dirname as __WEBPACK_EXTERNAL_MODULE_path_dirname__, extname as __WEBPACK_EXTERNAL_MODULE_path_extname__, join as __WEBPACK_EXTERNAL_MODULE_path_join__, resolve as __WEBPACK_EXTERNAL_MODULE_path_resolve__, sep as __WEBPACK_EXTERNAL_MODULE_path_sep__ } from "path";
@@ -31683,13 +31683,60 @@ function getIDToken(aud) {
  */
 
 //# sourceMappingURL=core.js.map
+;// ./src/inputs.ts
+
+
+// Systems and architectures the action can build for.
+const SUPPORTED = {
+    linux: ['x64', 'arm64'],
+    darwin: ['arm64'],
+    win32: ['x64']
+};
+const SYSTEM_NAMES = {
+    linux: 'Linux',
+    darwin: 'macOS',
+    win32: 'Windows'
+};
+function systemName(platform) {
+    return SYSTEM_NAMES[platform] ?? platform;
+}
+// Fails unless the runner is one the action can build on, and the
+// architecture input, if given, matches the runner.
+function checkPlatform(platform, runnerArch, requested) {
+    const arches = SUPPORTED[platform];
+    if (!arches || !arches.includes(runnerArch)) {
+        throw new Error(`This action does not support ${systemName(platform)} on ${runnerArch}. ` +
+            'It runs on Linux x64 and arm64, macOS arm64 and Windows x64.');
+    }
+    if (requested && requested !== runnerArch) {
+        throw new Error(`The architecture input is ${requested}, but this runner is ` +
+            `${runnerArch}. The action builds for the runner it runs on, so ` +
+            'leave the input out or set it to match.');
+    }
+    return runnerArch;
+}
+function readInputs(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
+    return {
+        architecture: checkPlatform(platform, runnerArch, getInput('architecture').toLowerCase()),
+        freethreaded: getBooleanInput('freethreaded'),
+        cache: getInput('cache'),
+        cacheDependencyPath: getInput('cache-dependency-path'),
+        pipVersion: getInput('pip-version'),
+        updateEnvironment: getBooleanInput('update-environment'),
+        token: getInput('token')
+    };
+}
+
 ;// ./src/main.ts
+
+
 
 // Entry point of the main step. Kept apart from setup.ts so tests can call
 // it without running the action on import.
-async function run() {
+async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
     try {
-        info('Hello from setup-python-main.');
+        const inputs = readInputs(platform, runnerArch);
+        info(`Architecture: ${inputs.architecture}`);
     }
     catch (err) {
         setFailed(err.message);

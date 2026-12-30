@@ -12,9 +12,49 @@ Unit tests live in `tests/unit/` and run with `npm test`.
 
 The entry point of the action, [[src/main.ts#run]].
 
-### Runs and logs a greeting
+### Succeeds with valid inputs
 
-The main step logs a greeting and does not mark the job as failed.
+With the default inputs on a supported runner, the step does not fail.
+
+### Fails the step on an error
+
+Any error, such as a bad input, marks the step as failed with the error message, instead of crashing the runner.
+
+## Inputs
+
+Reading the inputs and checking the runner, in [[src/inputs.ts]].
+
+### Reads every input
+
+Each input declared in `action.yml` is read into [[src/inputs.ts#Inputs]], with `true` and `false` turned into booleans.
+
+### Defaults to the runner architecture
+
+An empty `architecture` means the runner architecture. `freethreaded` defaults to off and `update-environment` to on.
+
+### Rejects a bad boolean
+
+`freethreaded` and `update-environment` take only `true` or `false`, in any of the cases that `@actions/core` accepts. Anything else fails with a message that names the input.
+
+### Ignores the case of architecture
+
+`architecture: ARM64` is the same as `arm64`.
+
+### Matches action.yml
+
+The test defaults are the names and defaults declared in [[action.yml]], so a typo in either place fails a test. The `token` default is an expression and is left out.
+
+### Accepts the supported runners
+
+Linux on x64 and arm64, macOS on arm64 and Windows on x64 pass, with or without a matching `architecture`.
+
+### Rejects unsupported runners
+
+macOS on Intel, Windows on arm64 and any other system fail with a message that names the system and lists the supported ones.
+
+### Architecture must match the runner
+
+An `architecture` that differs from the runner fails, because the action does no cross builds.
 
 ## End-to-end checks
 
