@@ -34,7 +34,7 @@ With `update-environment: false`, the outputs are still set and the problem matc
 
 ### Fails early where no build is written
 
-On macOS and Windows the step fails with a clear message before it looks for a commit, because their build code is not written yet.
+On Windows the step fails with a clear message before it looks for a commit, because its build code is not written yet.
 
 ### Fails the step on an error
 
@@ -136,6 +136,14 @@ A package that apt does not know on this release, such as `libmpdec-dev` on some
 
 On a Linux system without `dpkg-query`, the step fails with a message that says the build needs dpkg and apt.
 
+### Installs only missing formulae on macOS
+
+`brew list` tells which formulae are installed. Only the others are installed, with Homebrew's auto update turned off. Without Homebrew, the step fails with a clear message.
+
+### Configures macOS with Homebrew libraries
+
+On macOS, `configure` gets the Homebrew OpenSSL from `brew --prefix` with `--with-openssl`, the gdbm flags, and `--disable-gil` for a free-threaded build.
+
 ### Configures a shared build with an rpath
 
 `configure` gets the install folder as prefix, `--enable-shared`, and an rpath to the install `lib` folder, so the interpreter finds `libpython` without `LD_LIBRARY_PATH`.
@@ -150,7 +158,7 @@ An older build in the install folder is removed first. The result has `bin/pytho
 
 ### Checks the interpreter
 
-The check runs `python -VV` and imports the modules that need system libraries, such as `ssl` and `sqlite3`. It runs after a build and after a restore from the cache.
+The check runs `python -VV` and imports the modules that need system libraries, such as `ssl` and `sqlite3`, and on macOS those that need Homebrew libraries. It runs after a build and after a restore from the cache.
 
 ### Checks that python -VV shows the commit
 
@@ -308,7 +316,7 @@ Only for this action. `build-cache-hit` is `true` or `false`, as the test expect
 
 ### Usual modules import
 
-Modules that need system libraries import, such as `ssl`, `sqlite3`, `ctypes`, `lzma`, `bz2` and `zlib`.
+Modules that need system libraries import, such as `ssl`, `sqlite3`, `ctypes`, `lzma`, `bz2` and `zlib`. `ssl` runs the OpenSSL version its headers came from.
 
 Where a module has a pure Python fallback, the C module itself must import, such as `_decimal` and `_hashlib`. Outside Windows, `_uuid`, `curses` and `readline` import too.
 

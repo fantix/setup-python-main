@@ -26,9 +26,9 @@ Before a build or a restore from the cache, the system packages are installed, s
 
 1. [[src/source.ts#fetchSource]] fetches only that commit into the runner temp folder and checks it out as a branch named `main`. The build reads `.git`, so `python -VV` shows `heads/main:<short hash>`.
 2. The install folder is emptied, since it may hold an older build.
-3. The build for the system runs. Only Linux is written so far. On other systems [[src/build.ts#checkBuildWritten]] fails the step before anything else happens.
+3. The build for the system runs. Linux and macOS are written so far. On Windows [[src/build.ts#checkBuildWritten]] fails the step before anything else happens.
 4. `python` and `pip` are added next to `python3` and `pip3`.
-5. [[src/build.ts#verify]] checks the result: `python -VV` must show the commit, and the modules that need system libraries must import.
+5. [[src/build.ts#verify]] checks the result: `python -VV` must show the commit, and the modules that need system libraries must import, see [[src/build.ts#checkModules]]. On macOS that includes the modules that use Homebrew libraries.
 
 The install folder comes from [[src/paths.ts#installDir]]: `cpython-main/<arch>` in the runner tool cache, with `-freethreaded` added for a free-threaded build. It has no version and no commit in it, so it is known before the build and stays the same from one commit to the next. The build cannot be moved to another path.
 
@@ -39,6 +39,14 @@ The install folder comes from [[src/paths.ts#installDir]]: `cpython-main/<arch>`
 The package list comes from `.github/workflows/posix-deps-apt.sh` in CPython, without what only its tests need, and with the real names `libncurses-dev` and `libreadline-dev` in place of old aliases. A package that apt does not have on this release is skipped with a warning. Ubuntu 24.04 may lack `libmpdec-dev`. CPython no longer bundles mpdecimal, so `decimal` then falls back to pure Python. We test on Ubuntu 26.04, which is `ubuntu-latest`. `configure` gets `--enable-shared` and an rpath to the install `lib` folder, see [[src/linux.ts#configureArgs]]. `make install` also runs `ensurepip`, so `pip` comes with the build.
 
 The interpreter links against the system libraries installed for the build, so the same packages must be there before a cached build is used.
+
+### macOS
+
+[[src/macos.ts#buildMacos]] builds the same way as on Linux, with libraries from Homebrew.
+
+[[src/macos.ts#installBrewPackages]] installs the formulae in [[src/macos.ts#BREW_PACKAGES]] that are missing, without updating Homebrew first. The list has the canonical names of the formulae in `Misc/Brewfile` in CPython, since `brew list` prints those. The `make` that comes with Xcode is enough. `configure` gets the Homebrew OpenSSL and the gdbm paths, since gdbm has no pkg-config file, see [[src/macos.ts#configureArgs]]. It finds the other libraries through pkg-config. It does not get the whole Homebrew `include` and `lib` folders: Homebrew links a newer OpenSSL there, which would end up linked against the headers of the older one. A shared `libpython` on macOS records its full path, so no rpath is needed.
+
+The cache key uses the macOS major version, such as `macos-26`.
 
 ## Build cache
 

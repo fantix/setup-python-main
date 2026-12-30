@@ -263,6 +263,11 @@ def modules(args):
     import ssl
 
     print(ssl.OPENSSL_VERSION)
+    # The library that runs must be the one the headers came from.
+    assert ssl.OPENSSL_VERSION_INFO[:2] == ssl._OPENSSL_API_VERSION[:2], (
+        f"ssl runs {ssl.OPENSSL_VERSION_INFO} but was built for "
+        f"{ssl._OPENSSL_API_VERSION}"
+    )
 
 
 # @lat: [[tests#End-to-end checks#Pip builds a C extension]]

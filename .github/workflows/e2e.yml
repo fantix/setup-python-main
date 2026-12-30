@@ -53,12 +53,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-26.04-arm]
+        os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest]
         builds: [true]
         include:
-          # No build is written for these yet. The action must fail.
-          - os: macos-latest
-            builds: false
+          # No build is written for Windows yet. The action must fail.
           - os: windows-latest
             builds: false
     runs-on: ${{ matrix.os }}
