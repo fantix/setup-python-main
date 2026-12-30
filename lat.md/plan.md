@@ -4,7 +4,7 @@ How we get from an empty repo to a working action. This file tracks the work and
 
 ## Goal
 
-A GitHub Action that feels like [actions/setup-python](https://github.com/actions/setup-python) but always gives you CPython built from the latest commit on its `main` branch.
+A GitHub Action that feels like [actions/setup-python](https://github.com/actions/setup-python) but always gives you CPython built from the latest commit on its `main` branch. setup-python has had an open request for this since 2019, in its issue 31.
 
 ```yaml
 steps:
@@ -12,7 +12,7 @@ steps:
   - run: python -VV
 ```
 
-There is no `python-version` input. Everything else should work the way people know it from setup-python: `python` and `pip` on `PATH`, the same environment variables, the same outputs, the same dependency caching.
+There is no `python-version` input. Everything else should work the way people know it from setup-python: `python` and `pip` on `PATH`, the same environment variables, the same outputs, the same dependency caching for pip.
 
 ## How to use this plan
 
@@ -43,7 +43,7 @@ Same names and meaning as setup-python where it makes sense. Inputs that pick a 
 | `mirror`, `mirror-token` | Not accepted for now. |
 | `architecture` | Accepted, but it must match the runner. No cross builds. |
 | `freethreaded` | Same. Builds the free-threaded interpreter. |
-| `cache`, `cache-dependency-path` | Same. Caches what pip, pipenv or poetry download. |
+| `cache`, `cache-dependency-path` | Same, but only `pip` for now. Any other value fails with a clear message. |
 | `pip-version` | Same. |
 | `update-environment` | Same. |
 | `token` | Same default. Used to ask GitHub for the latest commit and to delete old cache entries. |
@@ -77,7 +77,7 @@ The Python problem matcher is turned on in every case, as setup-python does.
 
 The action builds for the runner it is called on. A job on `macos-latest` gets a macOS build, and a job on `windows-latest` gets a Windows build.
 
-The goal is GitHub-hosted Ubuntu on x64 and arm64, macOS on arm64 and Intel, and Windows on x64 and arm64. Each of the three systems needs its own build code. We write that code for Linux first, then macOS, then Windows. Until a system is done, the action fails there with a clear message.
+The goal is GitHub-hosted Ubuntu on x64 and arm64, macOS on arm64, and Windows on x64. Each of the three systems needs its own build code. We write that code for Linux first, then macOS, then Windows. On macOS on Intel, on Windows on arm64, and on a system whose build is not written yet, the action fails with a clear message.
 
 Self-hosted runners and jobs that run in a container should work when the build tools are there, but we do not test them.
 
@@ -160,7 +160,7 @@ The build cannot be moved to another path, which is why the install path is part
 
 ### Dependency caching
 
-`cache` and `cache-dependency-path` work as in setup-python. We port its code for pip, pipenv and poetry, and the post step that saves the cache.
+`cache` and `cache-dependency-path` work as in setup-python, for pip only. We port its pip code and the post step that saves the cache.
 
 The key uses the Python version without the commit, the same way setup-python does it for pre-releases. A wheel built on an older commit can then be reused on a newer one. That is the same risk people take today with `3.x-dev`.
 
@@ -218,23 +218,21 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [ ] 2. Scaffold the project: MIT license, `package.json`, TypeScript, a formatter, a test runner with a first unit test, `lat.md/tests.md` for the test specs with the `require-code-mention` front matter, and an `action.yml` that runs a hello-world `dist/`.
 - [ ] 3. Add CI for this repo, on every push to `main` and every pull request: format, types, unit tests, `dist/` up to date, `lat check`.
 - [ ] 4. End-to-end test setup: a workflow that runs the action with `uses: ./` on Ubuntu, macOS and Windows, and the check script from [[plan#How it works#Testing]]. Write the checks that setup-python has to pass too, and run them after the real `actions/setup-python` to prove them right. They do not run against our own action until step 8. Until then it only has to run.
-- [ ] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner.
+- [ ] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner, and on macOS on Intel and Windows on arm64.
 - [ ] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
 - [ ] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
 - [ ] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
 - [ ] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
 - [ ] 10. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
-- [ ] 11. macOS build on arm64 and Intel, passing the same end-to-end checks.
-- [ ] 12. Windows build on x64 and arm64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
+- [ ] 11. macOS build on arm64, passing the same end-to-end checks.
+- [ ] 12. Windows build on x64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
 - [ ] 13. `freethreaded` on all platforms.
 - [ ] 14. `pip-version`.
-- [ ] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step.
-- [ ] 16. Dependency cache for pipenv.
-- [ ] 17. Dependency cache for poetry.
-- [ ] 18. Reuse an install folder that already holds the right commit, for self-hosted runners.
-- [ ] 19. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
-- [ ] 20. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
-- [ ] 21. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.
+- [ ] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step. Fail with a clear message when `cache` is anything but `pip`.
+- [ ] 16. Reuse an install folder that already holds the right commit, for self-hosted runners.
+- [ ] 17. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
+- [ ] 18. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
+- [ ] 19. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.
 
 ## Later, maybe
 
@@ -243,6 +241,9 @@ Ideas that are not part of the plan. Pick one up only after the owner says so.
 - An input that allows a cached build up to a given age, for example six hours. Off by default, so the default stays the latest commit. With it, a run that finds a cached build young enough uses it and does not build. The fixed install path, the key layout and the build time in the install folder are there so this can be added.
 - An input that allows falling back to the last cached build when `main` does not compile. Off by default.
 - Inputs for more build options, such as `debug` and `jit`.
+- macOS on Intel and Windows on arm64.
+- Dependency cache for pipenv and poetry, ported from setup-python like the pip one.
+- uv. setup-python has no `cache: uv`. Its maintainers said no for now in pull request 818, gave no reason, and said they may come back to it. The request in issue 822 was closed by its author. People use `astral-sh/setup-uv`, which does its own caching. We leave uv out too for now. Two things to look at when this comes up: whether uv picks up our interpreter from `PATH` without extra setup, and whether a `cache: uv` value is worth adding here.
 - Prebuilt builds published from this repo on a schedule, so that most runs download instead of build.
 - `mirror`, for hosts that cannot reach github.com.
 - Cross builds on Windows, so `architecture` can differ from the runner.
