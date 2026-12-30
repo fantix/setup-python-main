@@ -298,7 +298,7 @@ Checks that only hold for this action run only when `--commit` is given.
 
 ### Commands are on PATH
 
-`python`, `python3`, `pip`, `pip3` and `pip3.X` are found on `PATH` in the install folders, and they run. So is `python3.X`, except on Windows. Symlinks are not followed, because on macOS setup-python links `bin` to a folder outside `pythonLocation`.
+`python`, `python3`, `pip`, `pip3` and `pip3.X` are found on `PATH` in the install folders, and they run. So is `python3.X`, except on Windows, and `python3.Xt` for a free-threaded build. Symlinks are not followed, because on macOS setup-python links `bin` to a folder outside `pythonLocation`.
 
 ### Variables point at the install
 
@@ -330,6 +330,10 @@ Only for this action. `build-cache-hit` is `true` or `false`, as the test expect
 
 `python -m pip --version` works on the interpreter that was set up.
 
+### Free-threaded when asked
+
+With `--freethreaded`, the interpreter is a free-threaded build and runs without the GIL. Without it, the build has the GIL. This also runs after setup-python with `freethreaded: true`.
+
 ### Usual modules import
 
 Modules that need system libraries import, such as `ssl`, `sqlite3`, `ctypes`, `lzma`, `bz2` and `zlib`. `ssl` runs the OpenSSL version its headers came from.
@@ -342,4 +346,4 @@ Where a module has a pure Python fallback, the C module itself must import, such
 
 ### Pip builds a C extension
 
-A virtualenv made with `venv` can `pip install` a tiny C extension from source, and the extension imports and runs.
+A virtualenv made with `venv` can `pip install` a tiny C extension from source, and the extension imports and runs. On a free-threaded build, importing it leaves the GIL off, so it was built for the right ABI.
