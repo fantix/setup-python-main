@@ -16,11 +16,13 @@ There is no `python-version` input. Everything else should work the way people k
 
 ## How to use this plan
 
-One step is one small commit. A new session picks up where the last one stopped.
+One step ends up as one small commit on `main`. A new session picks up where the last one stopped.
 
 - Take the first unchecked step in [[plan#Steps]] and do only that step.
-- Follow [[conventions]].
-- Tick the step in the same commit. If the work changed the design, fix the text here too.
+- Follow [[conventions]]. That includes tests for what you build and an independent review before the change lands.
+- A step can go through a pull request, see [[conventions#Pull requests]]. It is worth it when the step changes code and CI can check it before it lands on `main`.
+- A step that adds behavior is done when that behavior has tests and CI is green on GitHub. Step 2 comes before CI, so the local checks are enough there.
+- Tick the step in the same change. If the work changed the design, fix the text here too.
 - Once something is built, describe it in a regular `lat.md/` file and cut the matching text here down to a link.
 - If a step turns out too big, split it here first, then start.
 - Things only the repo owner can decide go to [[plan#Open questions]]. Ask; do not guess.
@@ -162,15 +164,31 @@ The build cannot be moved to another path, which is why the install path is part
 
 The key uses the Python version without the commit, the same way setup-python does it for pre-releases. A wheel built on an older commit can then be reused on a newer one. That is the same risk people take today with `3.x-dev`.
 
+### Testing
+
+The test setup comes before any feature, and every step adds the tests for what it builds. Tests are the safety net: if some code turns out sloppy, the behavior still holds.
+
+- **Unit tests** cover logic that needs no build: reading inputs, making cache keys, finding the commit, choosing which cache entries to delete. Calls to GitHub and to the cache are faked.
+- **End-to-end tests** run the real action with `uses: ./` on every supported runner. A check script written in Python then runs on the interpreter that was set up. It checks what a user would see: the commands on `PATH`, the variables, the outputs, that the usual modules import, that a small C extension builds and imports.
+- **The setup-python check.** The checks that should hold for setup-python too also run after the real `actions/setup-python` with a released Python. If a check fails there, the check is wrong. This keeps "works like setup-python" honest.
+
+Each thing we test is written down as a test spec in `lat.md/tests.md`, which starts with the `require-code-mention` front matter. The test points back at its spec with an `@lat:` comment, and `lat check` then fails when a spec has no test. So the specs are the list of what the action promises.
+
+lat reads these comments only in tracked source files such as `.ts` and `.py`, and not in workflow files or anywhere under a folder whose name starts with a dot. So every end-to-end check lives in the check script, outside `.github/`, and the workflow only calls it.
+
+CI runs on every push to `main` and on every pull request. It checks formatting, types, unit tests, that `dist/` is up to date, `lat check`, and the end-to-end tests. The end-to-end jobs build CPython, so they take minutes. Where a test needs the same commit twice, it pins the commit.
+
+End-to-end runs must not share build cache entries with each other or with real use. A test-only variable adds a name to the first part of the cache key. Each run sets it to something of its own, such as the run id. Then it builds for real, gets its own hits, and cleans up only its own entries.
+
+The end-to-end jobs build whatever CPython `main` is at that moment. When a job fails because `main` itself does not build, that is not our bug. Run it again later, or pin the last good commit for that run. The end-to-end workflow takes an optional commit for days like that. Do not change our code to work around it.
+
 ### Code layout
 
 A TypeScript action on Node 24, built like setup-python so its code is easy to port.
 
 - `action.yml` declares the inputs, the outputs and the two entry points: the main step and the post step.
 - `src/` holds the TypeScript. It is bundled into `dist/`, which is committed.
-- Unit tests cover the logic that needs no build: inputs, cache keys, finding the commit.
-- An end-to-end workflow runs the real action on every platform and checks the result.
-- CI checks formatting, types, unit tests, that `dist/` is up to date, and `lat check`.
+- Tests and CI are set up as described in [[plan#How it works#Testing]].
 
 ## Decisions
 
@@ -182,38 +200,41 @@ Choices already made, with the reason for each. Change them here first if they t
 - **Fail when `main` does not compile.** A broken `main` is something the user should see. An input that falls back to the last cached build may come later.
 - **One build flavor.** A release build with no PGO or LTO. More flavors mean more cache entries and more ways to break.
 - **Actions cache of the calling repo.** Nothing to host and nothing to trust besides this action.
+- **`python-version` is the plain version.** For example `3.16.0-alpha.3`. The commit has its own `commit` output. With the commit added, a cache keyed on `python-version` would get a new entry for every CPython commit.
+- **Tests first.** The test setup is built before the features, so every later step has something to check against.
 - **MIT license.** setup-python is MIT and we copy code from it.
 
 ## Open questions
 
-Things the repo owner should decide. Each has a default that the steps assume until told otherwise.
+Things the repo owner should decide. Each gets a default that the steps assume until told otherwise.
 
-- **`python-version` output.** setup-python documents it as the way to learn which exact version a range such as `3.x` turned into, mostly for `if:` checks. People also put it in their own cache keys. Should it be the plain version such as `3.16.0-alpha.3`, or have the commit added so that it differs for every build? Default: plain, with the commit in its own `commit` output. With the commit added, a cache keyed on it would get a new entry for every CPython commit.
+Nothing is open right now.
 
 ## Steps
 
-One step is one small commit. Tick a step in the commit that finishes it.
+One step ends up as one small commit on `main`. Tick a step in the change that finishes it.
 
 - [x] 1. Set up `lat.md/`, the conventions and this plan.
-- [ ] 2. Scaffold the project: MIT license, `package.json`, TypeScript, a formatter, a test runner, and an `action.yml` that runs a hello-world `dist/`.
-- [ ] 3. Add CI for this repo: format, types, unit tests, `dist/` up to date, `lat check`.
-- [ ] 4. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner.
-- [ ] 5. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
-- [ ] 6. Linux build: fetch the source at that commit and build it into the install folder. Fail with a clear message on macOS and Windows for now. Add an end-to-end workflow for Ubuntu x64 and arm64 that checks `python -VV`, `pip`, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import.
-- [ ] 7. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`.
-- [ ] 8. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit.
-- [ ] 9. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
-- [ ] 10. macOS build on arm64 and Intel, with end-to-end tests.
-- [ ] 11. Windows build on x64 and arm64, with end-to-end tests. This includes the Windows `PATH` entries.
-- [ ] 12. `freethreaded` on all platforms.
-- [ ] 13. `pip-version`.
-- [ ] 14. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step.
-- [ ] 15. Dependency cache for pipenv.
-- [ ] 16. Dependency cache for poetry.
-- [ ] 17. Reuse an install folder that already holds the right commit, for self-hosted runners.
-- [ ] 18. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
-- [ ] 19. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
-- [ ] 20. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.
+- [ ] 2. Scaffold the project: MIT license, `package.json`, TypeScript, a formatter, a test runner with a first unit test, `lat.md/tests.md` for the test specs with the `require-code-mention` front matter, and an `action.yml` that runs a hello-world `dist/`.
+- [ ] 3. Add CI for this repo, on every push to `main` and every pull request: format, types, unit tests, `dist/` up to date, `lat check`.
+- [ ] 4. End-to-end test setup: a workflow that runs the action with `uses: ./` on Ubuntu, macOS and Windows, and the check script from [[plan#How it works#Testing]]. Write the checks that setup-python has to pass too, and run them after the real `actions/setup-python` to prove them right. They do not run against our own action until step 8. Until then it only has to run.
+- [ ] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner.
+- [ ] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
+- [ ] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
+- [ ] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
+- [ ] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
+- [ ] 10. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
+- [ ] 11. macOS build on arm64 and Intel, passing the same end-to-end checks.
+- [ ] 12. Windows build on x64 and arm64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
+- [ ] 13. `freethreaded` on all platforms.
+- [ ] 14. `pip-version`.
+- [ ] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step.
+- [ ] 16. Dependency cache for pipenv.
+- [ ] 17. Dependency cache for poetry.
+- [ ] 18. Reuse an install folder that already holds the right commit, for self-hosted runners.
+- [ ] 19. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
+- [ ] 20. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
+- [ ] 21. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.
 
 ## Later, maybe
 
