@@ -298,7 +298,9 @@ Checks that only hold for this action run only when `--commit` is given.
 
 ### Commands are on PATH
 
-`python`, `python3`, `pip`, `pip3` and `pip3.X` are found on `PATH` in the install folders, and they run. So is `python3.X`, except on Windows, and `python3.Xt` for a free-threaded build. Symlinks are not followed, because on macOS setup-python links `bin` to a folder outside `pythonLocation`.
+`python`, `python3`, `pip`, `pip3` and `pip3.X` are found on `PATH` in the install folders, and they run. So is `python3.X`, except on Windows, and `python3.Xt` for a free-threaded build.
+
+Symlinks are not followed, because on macOS setup-python links `bin` to a folder outside `pythonLocation`.
 
 ### Variables point at the install
 
