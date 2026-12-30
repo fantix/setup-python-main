@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest, windows-latest]
         # A released Python and a pre-release. Move both up when 3.16.0 is out.
         python: ['3.15', '3.16']
     runs-on: ${{ matrix.os }}
@@ -48,7 +48,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-26.04-arm]
+        builds: [true]
+        include:
+          # No build is written for these yet. The action must fail.
+          - os: macos-latest
+            builds: false
+          - os: windows-latest
+            builds: false
     runs-on: ${{ matrix.os }}
     env:
       SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
@@ -58,7 +65,23 @@ jobs:
           persist-credentials: false
       - uses: ./
         id: setup
+        continue-on-error: ${{ !matrix.builds }}
+      - name: Check that the action failed with the right message
+        if: ${{ !matrix.builds }}
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.setup.outcome }}
+          INPUT_FREETHREADED: 'false'
+          INPUT_UPDATE-ENVIRONMENT: 'true'
+        run: |
+          [ "$OUTCOME" = failure ]
+          # Run the bundle again to see its message.
+          out=$(node dist/setup/index.js || true)
+          # Indent it, so the runner does not read the error line again.
+          sed 's/^/  /' <<< "$out"
+          grep -q '^::error::The build for .* is not written yet' <<< "$out"
       - name: Check the commit output
+        if: ${{ matrix.builds }}
         shell: bash
         env:
           COMMIT: ${{ steps.setup.outputs.commit }}
@@ -69,3 +92,12 @@ jobs:
           if [ -n "$pinned" ]; then
             [ "$COMMIT" = "$pinned" ]
           fi
+      - name: Run the build checks
+        if: ${{ matrix.builds }}
+        shell: bash
+        env:
+          COMMIT: ${{ steps.setup.outputs.commit }}
+          ARCH: ${{ runner.arch }}
+        run: >-
+          "$RUNNER_TOOL_CACHE/cpython-main/${ARCH,,}/bin/python"
+          tests/e2e/check.py --build-only --commit "$COMMIT"

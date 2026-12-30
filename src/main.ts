@@ -1,5 +1,6 @@
 import * as core from '@actions/core';
 import * as os from 'os';
+import {build, checkBuildWritten} from './build.js';
 import {findCommit} from './commit.js';
 import {readInputs} from './inputs.js';
 
@@ -12,8 +13,11 @@ export async function run(
   try {
     const inputs = readInputs(platform, runnerArch);
     core.info(`Architecture: ${inputs.architecture}`);
+    checkBuildWritten(platform);
     const commit = await findCommit(inputs.token);
     core.setOutput('commit', commit);
+    const python = await build(commit, inputs, platform);
+    core.info(`Built ${python}`);
   } catch (err) {
     core.setFailed((err as Error).message);
   }

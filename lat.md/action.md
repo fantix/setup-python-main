@@ -17,3 +17,23 @@ Inputs that pick a version, such as `python-version`, are not declared. GitHub w
 It asks the GitHub API for the head of `main` in `python/cpython` first, with a 10-second timeout. It sends the `token` input only when the workflow runs on github.com. If the API fails, for example with a rate limit, it falls back to `git ls-remote`, which needs no token.
 
 Tests can pin the commit with the `SETUP_PYTHON_MAIN_COMMIT` variable, see [[src/commit.ts#PIN_VARIABLE]]. It takes a full hash only. It is not a documented input. The end-to-end workflow sets it from its optional `commit` input, for days when `main` does not build.
+
+## Building
+
+[[src/build.ts#build]] builds the commit into the install folder. We build a normal release interpreter with no PGO and no LTO, because a short build matters more here than a fast interpreter.
+
+1. [[src/source.ts#fetchSource]] fetches only that commit into the runner temp folder and checks it out as a branch named `main`. The build reads `.git`, so `python -VV` shows `heads/main:<short hash>`.
+2. The install folder is emptied, since it may hold an older build.
+3. The build for the system runs. Only Linux is written so far. On other systems [[src/build.ts#checkBuildWritten]] fails the step before anything else happens.
+4. `python` and `pip` are added next to `python3` and `pip3`.
+5. `python -VV` must show the commit, see [[src/build.ts#checkVersionText]].
+
+The install folder comes from [[src/paths.ts#installDir]]: `cpython-main/<arch>` in the runner tool cache, with `-freethreaded` added for a free-threaded build. It has no version and no commit in it, so it is known before the build and stays the same from one commit to the next. The build cannot be moved to another path.
+
+### Linux
+
+[[src/linux.ts#buildLinux]] installs the apt packages in [[src/linux.ts#APT_PACKAGES]] that are missing, then runs `configure`, `make -j` and `make install`.
+
+The package list comes from `.github/workflows/posix-deps-apt.sh` in CPython, without what only its tests need, and with the real names `libncurses-dev` and `libreadline-dev` in place of old aliases. A package that apt does not have on this release is skipped with a warning. Ubuntu 24.04 may lack `libmpdec-dev`. CPython no longer bundles mpdecimal, so `decimal` then falls back to pure Python. We test on Ubuntu 26.04, which is `ubuntu-latest`. `configure` gets `--enable-shared` and an rpath to the install `lib` folder, see [[src/linux.ts#configureArgs]]. `make install` also runs `ensurepip`, so `pip` comes with the build.
+
+The interpreter links against the system libraries installed for the build, so the same packages must be there before a cached build is used.
