@@ -10,6 +10,8 @@ export interface VersionInfo {
   releaselevel: string;
   serial: number;
   freethreaded: boolean;
+  // Where pip install --user puts commands.
+  userScripts: string;
 }
 
 const LEVELS: Record<string, string> = {
@@ -36,18 +38,30 @@ print(json.dumps({
     "major": v.major, "minor": v.minor, "micro": v.micro,
     "releaselevel": v.releaselevel, "serial": v.serial,
     "freethreaded": bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    "userScripts": sysconfig.get_path(
+        "scripts", sysconfig.get_preferred_scheme("user")),
 }))
 `;
 
 export async function readVersion(python: string): Promise<VersionInfo> {
-  const {stdout} = await exec.getExecOutput(python, ['-c', VERSION_SCRIPT], {
-    silent: true
-  });
+  // -I keeps files in the current folder off sys.path.
+  const {stdout} = await exec.getExecOutput(
+    python,
+    ['-I', '-c', VERSION_SCRIPT],
+    {
+      silent: true
+    }
+  );
   return JSON.parse(stdout) as VersionInfo;
 }
 
-// Sets PATH and the variables setup-python sets, for a POSIX install.
-export function updateEnvironment(dir: string, platform: string): void {
+// Sets PATH and the variables setup-python sets. userScripts is where
+// pip install --user puts commands; only Windows needs it on PATH.
+export function updateEnvironment(
+  dir: string,
+  platform: string,
+  userScripts: string
+): void {
   core.exportVariable('pythonLocation', dir);
   core.exportVariable('PKG_CONFIG_PATH', dir + '/lib/pkgconfig');
   // For CMake's FindPython, FindPython2 and FindPython3.
@@ -64,8 +78,15 @@ export function updateEnvironment(dir: string, platform: string): void {
       );
     }
   }
+  // addPath puts each folder first, so the last one wins, as in
+  // setup-python.
   core.addPath(dir);
-  core.addPath(path.join(dir, 'bin'));
+  if (platform === 'win32') {
+    core.addPath(path.join(dir, 'Scripts'));
+    core.addPath(userScripts);
+  } else {
+    core.addPath(path.join(dir, 'bin'));
+  }
 }
 
 // Where the problem matcher is, seen from the folder of the bundle,

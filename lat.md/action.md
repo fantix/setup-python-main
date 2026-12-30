@@ -26,7 +26,7 @@ Before a build or a restore from the cache, the system packages are installed, s
 
 1. [[src/source.ts#fetchSource]] fetches only that commit into the runner temp folder and checks it out as a branch named `main`. The build reads `.git`, so `python -VV` shows `heads/main:<short hash>`.
 2. The install folder is emptied, since it may hold an older build.
-3. The build for the system runs. Linux and macOS are written so far. On Windows [[src/build.ts#checkBuildWritten]] fails the step before anything else happens.
+3. The build for the system runs. [[src/build.ts#checkBuildWritten]] guards against a system with no build, though the runner check rejects those first.
 4. `python` and `pip` are added next to `python3` and `pip3`.
 5. [[src/build.ts#verify]] checks the result: `python -VV` must show the commit, and the modules that need system libraries must import, see [[src/build.ts#checkModules]]. On macOS that includes the modules that use Homebrew libraries.
 
@@ -47,6 +47,16 @@ The interpreter links against the system libraries installed for the build, so t
 [[src/macos.ts#installBrewPackages]] installs the formulae in [[src/macos.ts#BREW_PACKAGES]] that are missing, without updating Homebrew first. The list has the canonical names of the formulae in `Misc/Brewfile` in CPython, since `brew list` prints those. The `make` that comes with Xcode is enough. `configure` gets the Homebrew OpenSSL and the gdbm paths, since gdbm has no pkg-config file, see [[src/macos.ts#configureArgs]]. It finds the other libraries through pkg-config. It does not get the whole Homebrew `include` and `lib` folders: Homebrew links a newer OpenSSL there, which would end up linked against the headers of the older one. A shared `libpython` on macOS records its full path, so no rpath is needed.
 
 The cache key uses the macOS major version, such as `macos-26`.
+
+### Windows
+
+[[src/windows.ts#buildWindows]] runs `Platforms\Windows\build.bat` for x64 in release mode.
+
+While it builds, it gets the external libraries: OpenSSL, libffi and Tcl/Tk as prebuilt binaries, and the others as source. So nothing is installed first. The runner already has Visual Studio. A free-threaded build goes to `PCbuild\amd64t` instead of `PCbuild\amd64`, see [[src/windows.ts#buildDir]].
+
+Then `Platforms\Windows\layout` copies the build into the install folder with the parts in [[src/windows.ts#LAYOUT_OPTIONS]]: what `make install` ships on Linux and macOS, such as Tcl/Tk, IDLE, the tests, venv, the headers and the libraries, plus `python.exe` and `python3.exe`. Last, `ensurepip` installs pip, which puts `pip.exe`, `pip3.exe` and `pip3.X.exe` in `Scripts`.
+
+The cache key uses `os.release()`, such as `win32-10.0.26100`. It stays the same through monthly updates and changes with a new Windows Server version.
 
 ## Build cache
 
@@ -95,8 +105,8 @@ The cleanup covers all branches, not only the current one. An entry for an older
 After the build, [[src/main.ts#run]] sets the outputs and, unless `update-environment` is `false`, the environment, the way setup-python does.
 
 - `python-version` comes from the interpreter, written as setup-python writes pre-releases, such as `3.16.0-alpha.3`, see [[src/environment.ts#formatVersion]]. It has no commit in it, so a cache keyed on it does not change with every commit. The `commit` output is for that.
-- `python-path` is `bin/python` in the install folder.
-- [[src/environment.ts#updateEnvironment]] sets `pythonLocation`, `Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR` and `PKG_CONFIG_PATH`, adds the install folder and its `bin` folder to `PATH`, and on Linux puts the install `lib` folder first in `LD_LIBRARY_PATH`.
+- `python-path` is `bin/python` in the install folder, or `python.exe` on Windows.
+- [[src/environment.ts#updateEnvironment]] sets `pythonLocation`, `Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR` and `PKG_CONFIG_PATH`, adds the install folder and its `bin` folder to `PATH`, and on Linux puts the install `lib` folder first in `LD_LIBRARY_PATH`. On Windows `PATH` gets `Scripts` and the per-user `Scripts` folder that `pip install --user` uses instead of `bin`. The interpreter tells where that folder is.
 - The problem matcher for Python tracebacks, [[.github/python.json]], copied from setup-python, is turned on in every case.
 
 Because the install folder is fixed, `pythonLocation` stays the same when the interpreter changes. Cache keys should use the `commit` output instead.

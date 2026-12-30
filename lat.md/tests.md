@@ -34,7 +34,7 @@ With `update-environment: false`, the outputs are still set and the problem matc
 
 ### Fails early where no build is written
 
-On Windows the step fails with a clear message before it looks for a commit, because its build code is not written yet.
+A system with no build code fails with a clear message that lists the systems the action builds on. The runner check in [[src/inputs.ts#checkPlatform]] already rejects such systems, so this is a second guard.
 
 ### Fails the step on an error
 
@@ -144,6 +144,18 @@ On a Linux system without `dpkg-query`, the step fails with a message that says 
 
 On macOS, `configure` gets the Homebrew OpenSSL from `brew --prefix` with `--with-openssl`, the gdbm flags, and `--disable-gil` for a free-threaded build.
 
+### Builds on Windows with build.bat
+
+On Windows, `build.bat` builds x64 in release mode and fetches the external libraries. The layout script then fills the install folder, and `ensurepip` installs pip into `Scripts`.
+
+### Lays out the Windows install
+
+The layout script gets the source, the build folder, the install folder, and the parts to include: what `make install` ships on Linux and macOS, and `python.exe` and `python3.exe`.
+
+### Free-threaded Windows builds have their own folder
+
+A free-threaded build runs `build.bat` with `--disable-gil`, which builds into `PCbuild\amd64t`, and the layout script adds the free-threaded binaries.
+
 ### Configures a shared build with an rpath
 
 `configure` gets the install folder as prefix, `--enable-shared`, and an rpath to the install `lib` folder, so the interpreter finds `libpython` without `LD_LIBRARY_PATH`.
@@ -187,6 +199,10 @@ Outputs, variables and `PATH`, in [[src/environment.ts]]. The runner commands ar
 ### Adds lib to LD_LIBRARY_PATH on Linux
 
 On Linux the install `lib` folder goes first in `LD_LIBRARY_PATH`, unless it is already there. Other systems leave the variable alone.
+
+### Windows gets Scripts on PATH
+
+On Windows, `PATH` gets the install folder, its `Scripts` folder and the per-user `Scripts` folder, in setup-python's order, and `LD_LIBRARY_PATH` is left alone.
 
 ### Problem matcher is in the action
 
@@ -308,7 +324,7 @@ This checks the real cache API, which the unit tests fake. The check asks `gh` f
 
 ### Build cache output
 
-Only for this action. `build-cache-hit` is `true` or `false`, as the test expects. The end-to-end workflow builds a commit in one job and expects a hit in a second job on the same commit.
+Only for this action. `build-cache-hit` is `true` or `false`, as the test expects. On every system, the end-to-end workflow runs the action a second time on the same commit and expects a hit. On Ubuntu it also expects a hit in a second job.
 
 ### Pip runs
 
@@ -319,6 +335,10 @@ Only for this action. `build-cache-hit` is `true` or `false`, as the test expect
 Modules that need system libraries import, such as `ssl`, `sqlite3`, `ctypes`, `lzma`, `bz2` and `zlib`. `ssl` runs the OpenSSL version its headers came from.
 
 Where a module has a pure Python fallback, the C module itself must import, such as `_decimal` and `_hashlib`. Outside Windows, `_uuid`, `curses` and `readline` import too.
+
+### Tcl runs
+
+`tkinter` imports and can start a Tcl interpreter, so the Tcl library and its scripts were installed.
 
 ### Pip builds a C extension
 

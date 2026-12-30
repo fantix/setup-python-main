@@ -270,6 +270,15 @@ def modules(args):
     )
 
 
+# @lat: [[tests#End-to-end checks#Tcl runs]]
+@check
+def tcl_runs(args):
+    import tkinter
+
+    # Tcl needs no display, unlike Tk.
+    print("Tcl", tkinter.Tcl().eval("info patchlevel"))
+
+
 # @lat: [[tests#End-to-end checks#Pip builds a C extension]]
 @check
 def c_extension(args):
