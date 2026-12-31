@@ -41,7 +41,17 @@ Self-hosted runners and job containers are not tested. They need what the action
 
 ## Build times
 
-The first run on a new commit builds CPython, which takes several minutes, depending on the system. A run that finds the build in the Actions cache skips the build. It still installs the system packages the interpreter needs, with apt on Linux or Homebrew on macOS.
+The first run on a new commit builds CPython. A run that finds the build in the Actions cache skips the build. It still installs the system packages the interpreter needs, with apt on Linux or Homebrew on macOS.
+
+How long the action's step took to build, in one run of the end-to-end tests on GitHub's runners in December 2026:
+
+| Runner | Build |
+| --- | --- |
+| Ubuntu, x64 and arm64 | 2 to 3 minutes |
+| macOS, arm64 | 2 to 3.5 minutes |
+| Windows, x64 | 5 to 6 minutes |
+
+Free-threaded builds took about as long. A cache hit on a fresh Ubuntu x64 runner took 16 seconds, most of it for apt. On macOS, a fresh runner also has to install `tcl-tk` with Homebrew, which took about 15 seconds. Windows installs nothing, and a restore there took under 10 seconds. Times change with CPython itself and with the runners.
 
 How often you get a cache hit:
 
