@@ -45,13 +45,19 @@ export function checkVersionText(text: string, commit: string): void {
   }
 }
 
-// Builds the commit into the install folder and returns the path to the
-// python executable.
+export interface Build {
+  // The install folder.
+  dir: string;
+  // The python executable in it.
+  python: string;
+}
+
+// Builds the commit into the install folder.
 export async function build(
   commit: string,
   inputs: Inputs,
   platform: string = process.platform
-): Promise<string> {
+): Promise<Build> {
   checkBuildWritten(platform);
   const dir = installDir(inputs.architecture, inputs.freethreaded);
   const srcDir = path.join(
@@ -67,5 +73,5 @@ export async function build(
   const python = pythonPath(dir, platform);
   const {stdout} = await exec.getExecOutput(python, ['-VV']);
   checkVersionText(stdout, commit);
-  return python;
+  return {dir, python};
 }

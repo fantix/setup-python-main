@@ -24,6 +24,14 @@ The commit that was found is set as the `commit` output.
 
 The commit from [[src/commit.ts#findCommit]] is passed to [[src/build.ts#build]] with the inputs and the system.
 
+### Sets the outputs and the environment
+
+After the build, `python-version` and `python-path` are set, the environment is updated for the install folder, and the problem matcher is turned on.
+
+### Leaves the environment alone when asked
+
+With `update-environment: false`, the outputs are still set and the problem matcher is still turned on, but `PATH` and the variables are not touched.
+
 ### Fails early where no build is written
 
 On macOS and Windows the step fails with a clear message before it looks for a commit, because their build code is not written yet.
@@ -152,13 +160,33 @@ If `python -VV` shows another commit, the step fails.
 
 The install folder is `cpython-main/<arch>` in the runner tool cache, with `-freethreaded` added to the arch for a free-threaded build.
 
+## Environment
+
+Outputs, variables and `PATH`, in [[src/environment.ts]]. The runner commands are faked.
+
+### Writes the version like setup-python
+
+`python-version` is like `3.16.0`, `3.16.0-alpha.3`, `3.16.0-beta.1` or `3.16.0-rc.2`, with `t` added for a free-threaded build.
+
+### Sets the variables setup-python sets
+
+`pythonLocation`, `Python_ROOT_DIR`, `Python2_ROOT_DIR` and `Python3_ROOT_DIR` are the install folder, and `PKG_CONFIG_PATH` is its `lib/pkgconfig`. `PATH` gets the install folder and its `bin` folder, with `bin` first.
+
+### Adds lib to LD_LIBRARY_PATH on Linux
+
+On Linux the install `lib` folder goes first in `LD_LIBRARY_PATH`, unless it is already there. Other systems leave the variable alone.
+
+### Problem matcher is in the action
+
+The matcher path, seen from the bundle in `dist/setup`, is `.github/python.json` in the action, and that file is a matcher for Python tracebacks.
+
 ## End-to-end checks
 
 What a user sees after the setup step, checked by [[tests/e2e/check.py]] on the interpreter that was set up. The workflow [[.github/workflows/e2e.yml]] runs it.
 
 The checks also run after the real `actions/setup-python` with a released Python and a pre-release. If one fails there, the check is wrong.
 
-Some checks only look at the interpreter itself. `--build-only` runs just those. Checks that only hold for this action run only when `--commit` is given.
+Checks that only hold for this action run only when `--commit` is given.
 
 ### PATH has the install folders
 
@@ -171,6 +199,10 @@ Some checks only look at the interpreter itself. `--build-only` runs just those.
 ### Variables point at the install
 
 The `python` executable in `pythonLocation` is the running interpreter. `Python_ROOT_DIR`, `Python2_ROOT_DIR` and `Python3_ROOT_DIR` equal it, and `PKG_CONFIG_PATH` is its `lib/pkgconfig`. On Linux, `LD_LIBRARY_PATH` has its `lib` folder.
+
+### Leaves the environment alone
+
+Only with `--no-env`, for `update-environment: false`. None of the variables setup-python sets points at the install folder, and neither it nor its `bin` folder is on `PATH`. The checks on `PATH` and the variables are skipped.
 
 ### Outputs describe the interpreter
 

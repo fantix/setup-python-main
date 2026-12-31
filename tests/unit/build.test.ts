@@ -88,13 +88,14 @@ describe('build', () => {
       stderr: ''
     });
 
-    const python = await build(COMMIT, INPUTS, 'linux');
+    const result = await build(COMMIT, INPUTS, 'linux');
+    const python = path.join(dir, 'bin', 'python');
 
     const src = path.join(tmp, 'temp', 'cpython-main-source');
     expect(fetchSource).toHaveBeenCalledWith(COMMIT, src);
     expect(buildLinux).toHaveBeenCalledWith(src, dir, false);
     expect(fs.existsSync(path.join(dir, 'old-build'))).toBe(false);
-    expect(python).toBe(path.join(dir, 'bin', 'python'));
+    expect(result).toEqual({dir, python});
     expect(exec.getExecOutput).toHaveBeenCalledWith(python, ['-VV']);
   });
 

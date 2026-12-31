@@ -37,3 +37,14 @@ The install folder comes from [[src/paths.ts#installDir]]: `cpython-main/<arch>`
 The package list comes from `.github/workflows/posix-deps-apt.sh` in CPython, without what only its tests need, and with the real names `libncurses-dev` and `libreadline-dev` in place of old aliases. A package that apt does not have on this release is skipped with a warning. Ubuntu 24.04 may lack `libmpdec-dev`. CPython no longer bundles mpdecimal, so `decimal` then falls back to pure Python. We test on Ubuntu 26.04, which is `ubuntu-latest`. `configure` gets `--enable-shared` and an rpath to the install `lib` folder, see [[src/linux.ts#configureArgs]]. `make install` also runs `ensurepip`, so `pip` comes with the build.
 
 The interpreter links against the system libraries installed for the build, so the same packages must be there before a cached build is used.
+
+## Outputs and environment
+
+After the build, [[src/main.ts#run]] sets the outputs and, unless `update-environment` is `false`, the environment, the way setup-python does.
+
+- `python-version` comes from the interpreter, written as setup-python writes pre-releases, such as `3.16.0-alpha.3`, see [[src/environment.ts#formatVersion]]. It has no commit in it, so a cache keyed on it does not change with every commit. The `commit` output is for that.
+- `python-path` is `bin/python` in the install folder.
+- [[src/environment.ts#updateEnvironment]] sets `pythonLocation`, `Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR` and `PKG_CONFIG_PATH`, adds the install folder and its `bin` folder to `PATH`, and on Linux puts the install `lib` folder first in `LD_LIBRARY_PATH`.
+- The problem matcher for Python tracebacks, [[.github/python.json]], copied from setup-python, is turned on in every case.
+
+Because the install folder is fixed, `pythonLocation` stays the same when the interpreter changes. Cache keys should use the `commit` output instead.
