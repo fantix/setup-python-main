@@ -165,7 +165,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 11. macOS build on arm64, passing the same end-to-end checks.
 - [x] 12. Windows build on x64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
 - [x] 13. `freethreaded` on all platforms.
-- [ ] 14. `pip-version`.
+- [x] 14. `pip-version`.
 - [ ] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step. Fail with a clear message when `cache` is anything but `pip`.
 - [ ] 16. Reuse an install folder that already holds the right commit, for self-hosted runners.
 - [ ] 17. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.

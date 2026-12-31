@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import * as core from '@actions/core';
 import {getInterpreter} from '../../src/interpreter.js';
+import {installPip} from '../../src/pip.js';
 import {findCommit} from '../../src/commit.js';
 import {addProblemMatcher, updateEnvironment} from '../../src/environment.js';
 import {run} from '../../src/main.js';
@@ -26,6 +27,10 @@ vi.mock('../../src/environment.js', async importOriginal => ({
   })),
   updateEnvironment: vi.fn(),
   addProblemMatcher: vi.fn()
+}));
+vi.mock('../../src/pip.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  installPip: vi.fn()
 }));
 vi.mock('../../src/interpreter.js', () => ({
   getInterpreter: vi.fn(async () => ({
@@ -90,6 +95,24 @@ describe('run', () => {
     );
     expect(core.setOutput).toHaveBeenCalledWith('build-cache-hit', true);
     expect(addProblemMatcher).toHaveBeenCalled();
+  });
+
+  // @lat: [[tests#Main step#Installs the pip version asked for]]
+  it('installs the pip version after the environment', async () => {
+    clear = setInputs({'pip-version': '25.1'});
+    await run('linux', 'x64');
+    expect(installPip).toHaveBeenCalledWith(
+      '/tc/cpython-main/x64/bin/python',
+      '25.1'
+    );
+    // The build cache was saved inside getInterpreter, with the bundled pip.
+    const pipOrder = vi.mocked(installPip).mock.invocationCallOrder[0];
+    expect(vi.mocked(getInterpreter).mock.invocationCallOrder[0]).toBeLessThan(
+      pipOrder
+    );
+    expect(
+      vi.mocked(updateEnvironment).mock.invocationCallOrder[0]
+    ).toBeLessThan(pipOrder);
   });
 
   // @lat: [[tests#Main step#Leaves the environment alone when asked]]
