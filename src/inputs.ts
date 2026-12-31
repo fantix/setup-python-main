@@ -1,5 +1,6 @@
 import * as core from '@actions/core';
 import * as os from 'os';
+import {checkCache} from './pip-cache.js';
 import {checkPipVersion} from './pip.js';
 
 export type Arch = 'x64' | 'arm64';
@@ -66,7 +67,7 @@ export function readInputs(
       core.getInput('architecture').toLowerCase()
     ),
     freethreaded: core.getBooleanInput('freethreaded'),
-    cache: core.getInput('cache'),
+    cache: checkCache(core.getInput('cache')),
     cacheDependencyPath: core.getInput('cache-dependency-path'),
     // Checked here, so a typo fails before a long build.
     pipVersion: checkPipVersion(core.getInput('pip-version')),

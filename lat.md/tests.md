@@ -36,6 +36,14 @@ With `update-environment: false`, the outputs are still set and the problem matc
 
 A system with no build code fails with a clear message that lists the systems the action builds on. The runner check in [[src/inputs.ts#checkPlatform]] already rejects such systems, so this is a second guard.
 
+### Restores the pip cache when asked
+
+With `cache: pip`, the dependency files are hashed before the build, so a missing file fails early. The cache is restored after the pip install, keyed on the version.
+
+### Skips the pip cache without the cache service
+
+When the Actions cache service is not there, the pip cache is skipped with a warning, as in setup-python, and the step still passes.
+
 ### Installs the pip version asked for
 
 `pip-version` is passed on to install that pip into the interpreter, after the build or restore.
@@ -103,6 +111,54 @@ With no `pip-version`, nothing is run, and the pip that came with the build stay
 ### Installs that pip
 
 `python -m pip install --upgrade pip==<version>` runs with the interpreter that was set up, as setup-python does it.
+
+## Dependency cache
+
+The pip cache in [[src/pip-cache.ts]], ported from setup-python, and the post step in [[src/post.ts]]. The cache service, pip and the file hashing are faked.
+
+### Only pip is supported
+
+`cache` may be empty or `pip`. Anything else fails with a message that says only pip is cached.
+
+### Fails on another cache before the build
+
+A `cache` other than `pip` fails while the inputs are read, before a build that takes minutes.
+
+### Hashes the dependency files
+
+The files in `cache-dependency-path`, by default `**/requirements.txt`, are hashed. When none match, `**/pyproject.toml` is used, as in setup-python.
+
+### Fails without dependency files
+
+When neither the given files nor `pyproject.toml` match, the step fails and names the patterns it tried.
+
+### Key has the version but no commit
+
+The key has the system, the architecture, the Python version and the file hash. A free-threaded build and a default one never restore each other's entries.
+
+### Asks the interpreter for the cache folder
+
+The folder comes from `pip cache dir` run by the interpreter that was set up, not by whatever `pip` is on `PATH`. A leading `~` is expanded, and a pip failure fails the step.
+
+### Restores and sets cache-hit
+
+`cache-hit` is `true` only when the exact key was restored. A match on the restore key, or a miss, gives `false`. The keys are saved for the post step.
+
+### A failed restore only warns
+
+When the cache service fails, the step warns, sets `cache-hit` to `false` and goes on, so the post step does not save either.
+
+### Saves unless the exact key was restored
+
+The post step saves the pip folder under the primary key, unless that key was restored, the restore never ran, or the folder does not exist.
+
+### A failed save only warns
+
+When saving fails, the post step warns but does not fail a job that passed.
+
+### Post step needs the cache input
+
+The post step does nothing unless `cache` is set.
 
 ## Finding the commit
 
@@ -355,6 +411,10 @@ This checks the real cache API, which the unit tests fake. The check asks `gh` f
 ### Build cache output
 
 Only for this action. `build-cache-hit` is `true` or `false`, as the test expects. On every system, the end-to-end workflow runs the action a second time on the same commit and expects a hit. On Ubuntu it also expects a hit in a second job.
+
+### Dependency cache output
+
+With `--cache-hit`, the `cache-hit` output is checked. The build job misses and saves the pip cache, and the build cache hit job finds it, with the wheel from the test requirements in the pip cache folder.
 
 ### Pip runs
 

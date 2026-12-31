@@ -2,6 +2,8 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import * as core from '@actions/core';
 import {getInterpreter} from '../../src/interpreter.js';
 import {installPip} from '../../src/pip.js';
+import * as cache from '@actions/cache';
+import {dependencyHash, restorePipCache} from '../../src/pip-cache.js';
 import {findCommit} from '../../src/commit.js';
 import {addProblemMatcher, updateEnvironment} from '../../src/environment.js';
 import {run} from '../../src/main.js';
@@ -9,7 +11,13 @@ import {setInputs} from './helpers.js';
 
 vi.mock('@actions/core', async importOriginal => {
   const actual = await importOriginal<typeof core>();
-  return {...actual, info: vi.fn(), setFailed: vi.fn(), setOutput: vi.fn()};
+  return {
+    ...actual,
+    info: vi.fn(),
+    warning: vi.fn(),
+    setFailed: vi.fn(),
+    setOutput: vi.fn()
+  };
 });
 vi.mock('../../src/commit.js', () => ({
   findCommit: vi.fn(async () => 'd'.repeat(40))
@@ -31,6 +39,16 @@ vi.mock('../../src/environment.js', async importOriginal => ({
 vi.mock('../../src/pip.js', async importOriginal => ({
   ...(await importOriginal<object>()),
   installPip: vi.fn()
+}));
+vi.mock('@actions/cache', () => ({isFeatureAvailable: vi.fn(() => true)}));
+vi.mock('../../src/build-cache.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  osRelease: vi.fn(async () => 'ubuntu-26.04')
+}));
+vi.mock('../../src/pip-cache.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  dependencyHash: vi.fn(async () => 'f00d'),
+  restorePipCache: vi.fn()
 }));
 vi.mock('../../src/interpreter.js', () => ({
   getInterpreter: vi.fn(async () => ({
@@ -95,6 +113,53 @@ describe('run', () => {
     );
     expect(core.setOutput).toHaveBeenCalledWith('build-cache-hit', true);
     expect(addProblemMatcher).toHaveBeenCalled();
+  });
+
+  // @lat: [[tests#Main step#Restores the pip cache when asked]]
+  it('hashes before the build and restores after the pip install', async () => {
+    clear = setInputs({cache: 'pip', 'cache-dependency-path': 'r.txt'});
+    await run('linux', 'x64');
+    expect(dependencyHash).toHaveBeenCalledWith('r.txt');
+    expect(restorePipCache).toHaveBeenCalledWith(
+      '/tc/cpython-main/x64/bin/python',
+      {
+        osRelease: 'ubuntu-26.04',
+        arch: 'x64',
+        version: '3.16.0-alpha.3',
+        hash: 'f00d'
+      }
+    );
+    const order = (fn: unknown) =>
+      vi.mocked(fn as () => void).mock.invocationCallOrder[0];
+    expect(order(dependencyHash)).toBeLessThan(order(getInterpreter));
+    expect(order(installPip)).toBeLessThan(order(restorePipCache));
+  });
+
+  it('fails before the build when no dependency file matches', async () => {
+    vi.mocked(dependencyHash).mockRejectedValueOnce(new Error('No file'));
+    clear = setInputs({cache: 'pip'});
+    await run('linux', 'x64');
+    expect(core.setFailed).toHaveBeenCalledWith('No file');
+    expect(getInterpreter).not.toHaveBeenCalled();
+  });
+
+  it('leaves the pip cache alone without the cache input', async () => {
+    clear = setInputs();
+    await run('linux', 'x64');
+    expect(dependencyHash).not.toHaveBeenCalled();
+    expect(restorePipCache).not.toHaveBeenCalled();
+  });
+
+  // @lat: [[tests#Main step#Skips the pip cache without the cache service]]
+  it('only warns when the cache service is not there', async () => {
+    vi.mocked(cache.isFeatureAvailable).mockReturnValueOnce(false);
+    clear = setInputs({cache: 'pip'});
+    await run('linux', 'x64');
+    expect(core.warning).toHaveBeenCalledWith(
+      expect.stringContaining('the pip cache is skipped')
+    );
+    expect(restorePipCache).not.toHaveBeenCalled();
+    expect(core.setFailed).not.toHaveBeenCalled();
   });
 
   // @lat: [[tests#Main step#Installs the pip version asked for]]

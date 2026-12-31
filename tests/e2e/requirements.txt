@@ -1,0 +1,2 @@
+# Installed by the end-to-end test of the pip cache. Small, pure Python.
+iniconfig==2.3.1
