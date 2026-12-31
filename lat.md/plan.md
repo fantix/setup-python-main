@@ -69,7 +69,7 @@ With `update-environment` on, which is the default, a job sees the same things s
 - `PATH` gets the install folder and its `bin` folder. On Windows it gets `Scripts` and the per-user `Scripts` folder instead of `bin`.
 - `pythonLocation`, `Python_ROOT_DIR`, `Python2_ROOT_DIR`, `Python3_ROOT_DIR` and `PKG_CONFIG_PATH` are set.
 - On Linux, `LD_LIBRARY_PATH` gets the install `lib` folder.
-- These commands work: `python`, `python3`, `python3.X`, `pip`, `pip3`, `pip3.X`.
+- These commands work: `python`, `python3`, `python3.X`, `pip`, `pip3`, `pip3.X`. On Windows, `python3.X` is left out, as in setup-python.
 
 The Python problem matcher is turned on in every case, as setup-python does.
 
@@ -213,7 +213,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 1. Set up `lat.md/`, the conventions and this plan.
 - [x] 2. Scaffold the project: MIT license, `package.json`, TypeScript, a formatter, a test runner with a first unit test, `lat.md/tests.md` for the test specs with the `require-code-mention` front matter, and an `action.yml` that runs a hello-world `dist/`.
 - [x] 3. Add CI for this repo, on every push to `main` and every pull request: format, types, unit tests, `dist/` up to date, `lat check`.
-- [ ] 4. End-to-end test setup: a workflow that runs the action with `uses: ./` on Ubuntu, macOS and Windows, and the check script from [[plan#How it works#Testing]]. Write the checks that setup-python has to pass too, and run them after the real `actions/setup-python` to prove them right. They do not run against our own action until step 8. Until then it only has to run.
+- [x] 4. End-to-end test setup: a workflow that runs the action with `uses: ./` on Ubuntu, macOS and Windows, and the check script from [[plan#How it works#Testing]]. Write the checks that setup-python has to pass too, and run them after the real `actions/setup-python` to prove them right. They do not run against our own action until step 8. Until then it only has to run.
 - [ ] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner, and on macOS on Intel and Windows on arm64.
 - [ ] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
 - [ ] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.

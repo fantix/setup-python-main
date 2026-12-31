@@ -9,7 +9,7 @@ Where things live in the repo.
 - [[action.yml]] declares the action and its entry point.
 - [[src]] holds the TypeScript. [[src/setup.ts]] is the main step and only calls [[src/main.ts#run]], so tests can import the code without running it.
 - [[dist]] holds the bundle that the runner executes. It is committed, so `uses: fantix/setup-python-main@<any ref>` works without a build step.
-- [[tests/unit]] holds the unit tests. Their specs are in [[tests]].
+- [[tests/unit]] holds the unit tests and [[tests/e2e]] the end-to-end check script. Their specs are in [[tests]].
 
 ## Commands
 
@@ -30,3 +30,5 @@ Prettier skips Markdown, because the `lat.md/` files have their own layout rules
 The workflow [[.github/workflows/ci.yml]] runs on every push to `main`, on every pull request, and by hand from the Actions tab.
 
 It runs the commands above on Ubuntu: format, types, unit tests and `lat check`. Each check runs even when an earlier one failed, so one run shows every problem. It also rebuilds `dist/` and fails if the result differs from what is committed. `lat check` runs a pinned version of lat through `npx`, so its many dependencies stay out of `package.json`.
+
+The workflow [[.github/workflows/e2e.yml]] runs the end-to-end checks, see [[tests#End-to-end checks]]. For now it runs them only after the real setup-python, with Python 3.15 and the 3.16 pre-release, and runs this action without checks.

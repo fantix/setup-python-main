@@ -1,0 +1,10 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spm-cext"
+version = "0"
+
+[tool.setuptools]
+ext-modules = [{name = "spm_cext", sources = ["spm_cext.c"]}]
