@@ -1,6 +1,6 @@
 # Project rules
 
-Read `lat.md/conventions.md` before you change anything. The short version: write plain everyday English, keep local and private information out of commits, make small commits, add tests for what you build, and get an independent review before you push. The work still to do is tracked in `lat.md/plan.md`.
+Read `lat.md/conventions.md` before you change anything. The short version: write plain everyday English, keep local and private information out of commits, make small commits, add tests for what you build, and get an independent review before you push.
 
 %% lat:begin %%
 # Before starting work

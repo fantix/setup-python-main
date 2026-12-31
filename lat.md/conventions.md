@@ -82,5 +82,3 @@ A pull request does not skip the review. Every push to its branch is reviewed fi
 The files in `lat.md/` describe the project as it is today and why it is that way. They are not a changelog.
 
 When a change adds or alters behavior, update the matching section in the same commit. Put design notes in a file named after the topic, and add that file to the index in [[lat.md/lat.md]].
-
-The one exception is [[plan]]. It lists work that is still to do, and it gets deleted when that work is done.

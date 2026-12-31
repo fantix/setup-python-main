@@ -116,6 +116,19 @@ Without it, the action skips the cleanup and goes on. GitHub drops entries that 
 
 Now and then CPython `main` is broken. The action then fails, since that is something you should see. Run it again later.
 
+## Not supported yet
+
+Ideas that may come later:
+
+- An input that accepts a cached build up to a given age, so a run can skip the build when `main` moved on only a little.
+- An input that falls back to the last cached build when `main` does not compile.
+- Inputs for other build options, such as a debug build or the JIT.
+- macOS on Intel, Windows on arm64, and cross builds on Windows.
+- A fast `decimal` on Ubuntu 24.04, by building mpdecimal from source.
+- `cache: pipenv` and `cache: poetry`. For uv, use `astral-sh/setup-uv`, which does its own caching.
+- `mirror`, for hosts that cannot reach github.com.
+- Builds made on a schedule and published by this repo, so that most runs download instead of build.
+
 ## License
 
 MIT. Parts of the code come from actions/setup-python, which is MIT too.
