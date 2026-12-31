@@ -169,6 +169,15 @@ def built_from_commit(args):
     assert f":{revision}" in version, "python -VV does not show the commit"
 
 
+# @lat: [[tests#End-to-end checks#C decimal module]]
+@check(build=True, ours=True)
+def c_decimal(args):
+    # Our builds have libmpdec, unlike the Linux builds of setup-python.
+    import _decimal
+
+    print("libmpdec", getattr(_decimal, "__libmpdec_version__", "?"))
+
+
 # @lat: [[tests#End-to-end checks#Pip runs]]
 @check(build=True)
 def pip_runs(args):

@@ -184,6 +184,10 @@ Only for this action. `sys._git` names a revision that is the start of the commi
 
 `python -m pip --version` works on the interpreter that was set up.
 
+### C decimal module
+
+Only for this action. The C `_decimal` module imports, so `decimal` is not the slow pure Python version. Our builds have libmpdec.
+
 ### Usual modules import
 
 Modules that need system libraries import, such as `ssl`, `sqlite3`, `ctypes`, `lzma`, `bz2` and `zlib`.
