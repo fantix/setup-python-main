@@ -191,6 +191,15 @@ def built_from_commit(args):
     assert f":{revision}" in version, "python -VV does not show the commit"
 
 
+# @lat: [[tests#End-to-end checks#C decimal module]]
+@check(build=True, ours=True)
+def c_decimal(args):
+    # Our builds have libmpdec, unlike the Linux builds of setup-python.
+    import _decimal
+
+    print("libmpdec", getattr(_decimal, "__libmpdec_version__", "?"))
+
+
 # @lat: [[tests#End-to-end checks#Pip runs]]
 @check
 def pip_runs(args):
@@ -208,9 +217,9 @@ def pip_runs(args):
 @check
 def modules(args):
     # Import the C modules where the plain module has a pure Python
-    # fallback, so a missing library is not hidden.
+    # fallback, so a missing library is not hidden. Not _decimal: the
+    # Linux builds of setup-python do not have it.
     names = [
-        "_decimal",
         "_hashlib",
         "bz2",
         "ctypes",
