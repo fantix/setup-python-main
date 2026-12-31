@@ -192,7 +192,7 @@ def built_from_commit(args):
 
 
 # @lat: [[tests#End-to-end checks#C decimal module]]
-@check(build=True, ours=True)
+@check(ours=True)
 def c_decimal(args):
     # Our builds have libmpdec, unlike the Linux builds of setup-python.
     import _decimal
