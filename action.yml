@@ -1,5 +1,35 @@
 name: 'Setup Python main'
 description: 'Set up CPython built from the latest commit on its main branch.'
+inputs:
+  architecture:
+    description: 'The architecture (x64, arm64) of the interpreter. Must match the runner, since the action builds on it. Defaults to the runner architecture.'
+  freethreaded:
+    description: "When 'true', build the free-threaded interpreter."
+    default: false
+  cache:
+    description: 'Used to cache dependencies of a package manager. Supported value: pip.'
+    required: false
+  cache-dependency-path:
+    description: 'Path to the dependency files. Supports wildcards or a list of file names.'
+  pip-version:
+    description: 'The pip version to install. Supported format: major[.minor][.patch].'
+  update-environment:
+    description: "When 'true', set PATH and the environment variables for the interpreter."
+    default: true
+  token:
+    description: 'Used to ask GitHub for the latest CPython commit and to delete old build cache entries. The default is enough on github.com.'
+    default: ${{ github.server_url == 'https://github.com' && github.token || '' }}
+outputs:
+  python-version:
+    description: 'The version of the interpreter that was built, such as 3.16.0-alpha.3.'
+  python-path:
+    description: 'The absolute path to the python executable.'
+  cache-hit:
+    description: 'Whether the dependency cache was hit.'
+  commit:
+    description: 'The full hash of the CPython commit that was built.'
+  build-cache-hit:
+    description: "'true' when the interpreter came from the build cache."
 runs:
   using: 'node24'
   main: 'dist/setup/index.js'

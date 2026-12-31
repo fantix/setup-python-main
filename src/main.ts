@@ -1,10 +1,16 @@
 import * as core from '@actions/core';
+import * as os from 'os';
+import {readInputs} from './inputs.js';
 
 // Entry point of the main step. Kept apart from setup.ts so tests can call
 // it without running the action on import.
-export async function run(): Promise<void> {
+export async function run(
+  platform: string = process.platform,
+  runnerArch: string = os.arch()
+): Promise<void> {
   try {
-    core.info('Hello from setup-python-main.');
+    const inputs = readInputs(platform, runnerArch);
+    core.info(`Architecture: ${inputs.architecture}`);
   } catch (err) {
     core.setFailed((err as Error).message);
   }
