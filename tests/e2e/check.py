@@ -13,6 +13,7 @@ Examples:
 --commit adds the checks that only hold for this action.
 
 --build-cache-hit with --expect-build-cache-hit checks that output.
+--stale-key checks that the action deleted that build cache entry.
  --no-env is for update-environment: false. It checks
 that PATH and the variables were left alone.
 """
@@ -209,6 +210,23 @@ def build_cache_output(args):
     )
 
 
+# @lat: [[tests#End-to-end checks#Cleanup deletes an older entry]]
+@check(ours=True)
+def stale_entry_gone(args):
+    if not args.stale_key:
+        print("Not checked: --stale-key was not given")
+        return
+    # gh reads GH_TOKEN and GH_REPO from the environment.
+    keys = subprocess.run(
+        ["gh", "cache", "list", "--key", args.stale_key, "--json", "key",
+         "--jq", ".[].key"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert args.stale_key not in keys, f"{args.stale_key} is still there"
+
+
 # @lat: [[tests#End-to-end checks#C decimal module]]
 @check(ours=True)
 def c_decimal(args):
@@ -283,6 +301,7 @@ def main():
     parser.add_argument("--python-path", required=True)
     parser.add_argument("--commit")
     parser.add_argument("--no-env", action="store_true")
+    parser.add_argument("--stale-key")
     parser.add_argument("--build-cache-hit")
     parser.add_argument("--expect-build-cache-hit", choices=["true", "false"])
     args = parser.parse_args()

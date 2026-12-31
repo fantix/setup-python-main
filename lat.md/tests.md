@@ -222,7 +222,43 @@ On a miss the commit is built, checked and saved right away, before the step end
 
 ### A broken cached build is a miss
 
-If the restored build fails the check, it is built again and the save is tried. A build that fails the check is never saved.
+If the restored build fails the check, it is built again and saved. A build that fails the check is never saved.
+
+## Cache cleanup
+
+Deleting old build cache entries, in [[src/cache-cleanup.ts]] and [[src/interpreter.ts#getInterpreter]]. The GitHub API is faked.
+
+### Deletes only older entries of the variant
+
+Only entries of our exact variant with another commit and the same or an older recipe version are picked. Our own key, newer recipe versions, other variants and keys of another shape are left alone.
+
+### Lists every page
+
+Entries are listed by key prefix with the repo's cache API, 100 at a time, until a page comes back short or after ten pages.
+
+### Skips cleanup without permission
+
+Without a token or a repository, on a 401, 403 or other error status, or on a network error, listing gives up quietly and nothing is deleted. The step does not fail.
+
+### An entry already gone is fine
+
+Entries are deleted by id. A 404 counts as done. A 403 stops the deleting, and a network error moves on to the next entry.
+
+### Lists before the build and deletes after the save
+
+On a miss, the list is made before the build, and the older entries are deleted only after our save worked.
+
+### Deletes nothing without a saved copy
+
+If the save is refused or the build fails, nothing is deleted.
+
+### A pinned commit cleans nothing
+
+With the test-only commit pin, nothing is listed or deleted, so a test on an old commit cannot delete newer builds.
+
+### Replaces a broken entry
+
+When the restored build fails the check, the entry with our own key is deleted before the build, so the new build can be saved under that key.
 
 ## End-to-end checks
 
@@ -255,6 +291,12 @@ Only with `--no-env`, for `update-environment: false`. None of the variables set
 ### Built from the commit
 
 Only for this action. `sys._git` names a revision that is the start of the commit output, and `python -VV` shows it.
+
+### Cleanup deletes an older entry
+
+In the end-to-end workflow, the job that builds first saves a fake entry of its own variant for an older commit. After the action ran, that entry must be gone.
+
+This checks the real cache API, which the unit tests fake. The check asks `gh` for the entry, so it needs a token with `actions: read`. It is skipped for pull requests from forks, which may not save or delete entries, and for runs that pin a commit, since a pin turns the cleanup off.
 
 ### Build cache output
 

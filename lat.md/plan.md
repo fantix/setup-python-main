@@ -82,28 +82,7 @@ See [[action#Build cache]]. Things to keep in mind:
 
 - `main` gets many commits a day, so the cache mostly helps jobs and re-runs that land on the same commit. Most other runs build.
 - GitHub scopes caches by branch. A branch reads its own entries, those of its base branch and those of the default branch.
-- After a save, delete the older entries of the same variant, as described in [[plan#How it works#Cache cleanup]]. One copy per variant is enough.
-
-### Cache cleanup
-
-Deleting old entries has to be safe when many jobs run at once. A key never changes its content, so a race can cost an extra build but can never hand out the wrong interpreter.
-
-The rules:
-
-- On a miss, before the build starts, list the entries of the same variant whose second part differs from ours. These are the only entries we may delete.
-- Delete them after our own save worked. If the build fails or the save is refused, delete nothing. We must not end up with no copy at all.
-- An entry that is already gone when we try to delete it is fine.
-- If we may not list or delete, skip the cleanup without failing. It needs a token with `actions: write`. GitHub drops entries that nobody used for 7 days anyway.
-
-The list is made before the build because two jobs can be on different commits at the same time. Say job A starts on an older commit and finishes after job B, which is on a newer one. If A deleted every other entry after its save, it would delete the newer build of B. An entry that was already there when A started can only be for an older commit, because a build takes minutes. So deleting just those is safe.
-
-What can still happen, and why it is fine:
-
-- Two jobs build the same commit at once. GitHub lets one save and refuses the other. Both builds are the same.
-- A job is downloading an entry while another job deletes it. The restore may fail, and then that job builds.
-- A late job on an older commit saves its entry after a newer job cleaned up. That entry stays until the next build cleans up, or until GitHub drops it.
-
-The cleanup covers all branches, not only the current one. An entry for an older commit is of no use to any branch.
+- After a save, the older entries of the same variant are deleted, see [[action#Cache cleanup]]. One copy per variant is enough.
 
 ### Building
 
@@ -185,7 +164,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
 - [x] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
 - [x] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
-- [ ] 10. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
+- [x] 10. Cache cleanup, following the rules in [[action#Cache cleanup]].
 - [ ] 11. macOS build on arm64, passing the same end-to-end checks.
 - [ ] 12. Windows build on x64, passing the same end-to-end checks. This includes the Windows `PATH` entries.
 - [ ] 13. `freethreaded` on all platforms.
