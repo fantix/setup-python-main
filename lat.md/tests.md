@@ -188,7 +188,7 @@ Only for this action. `sys._git` names a revision that is the start of the commi
 
 Modules that need system libraries import, such as `ssl`, `sqlite3`, `ctypes`, `lzma`, `bz2` and `zlib`.
 
-Where a module has a pure Python fallback, the C module itself must import, such as `_decimal` and `_hashlib`. Outside Windows, `_uuid`, `curses` and `readline` import too.
+Where a module has a pure Python fallback, the C module itself must import, such as `_hashlib`. Not `_decimal`, which the Linux builds of setup-python lack. Outside Windows, `_uuid`, `curses` and `readline` import too.
 
 ### Pip builds a C extension
 
