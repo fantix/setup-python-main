@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {Inputs, systemName} from './inputs.js';
 import {buildLinux, installPackages} from './linux.js';
+import {buildMacos, installBrewPackages} from './macos.js';
 import {pythonPath} from './paths.js';
 import {fetchSource} from './source.js';
 
@@ -17,14 +18,15 @@ interface SystemBuild {
 
 // Systems whose build code is written.
 const BUILDS: Record<string, SystemBuild> = {
-  linux: {prepare: installPackages, compile: buildLinux}
+  linux: {prepare: installPackages, compile: buildLinux},
+  darwin: {prepare: installBrewPackages, compile: buildMacos}
 };
 
 export function checkBuildWritten(platform: string): void {
   if (!BUILDS[platform]) {
     throw new Error(
       `The build for ${systemName(platform)} is not written yet. ` +
-        'For now this action only builds on Linux.'
+        'For now this action builds on Linux and macOS.'
     );
   }
 }
@@ -69,6 +71,16 @@ export const CHECK_MODULES = [
   'zlib'
 ];
 
+// More of them per system. On macOS they come from Homebrew, which changes
+// much faster than the system libraries on Linux.
+const MORE_CHECK_MODULES: Record<string, string[]> = {
+  darwin: ['_decimal', '_gdbm', '_zstd']
+};
+
+export function checkModules(platform: string): string[] {
+  return [...CHECK_MODULES, ...(MORE_CHECK_MODULES[platform] ?? [])];
+}
+
 // Checks that the interpreter in dir runs, is built from the commit, and
 // can import the modules that need system libraries. Returns its path.
 export async function verify(
@@ -79,7 +91,8 @@ export async function verify(
   const python = pythonPath(dir, platform);
   const {stdout} = await exec.getExecOutput(python, ['-VV']);
   checkVersionText(stdout, commit);
-  await exec.exec(python, ['-c', `import ${CHECK_MODULES.join(', ')}`]);
+  const modules = checkModules(platform).join(', ');
+  await exec.exec(python, ['-c', `import ${modules}`]);
   return python;
 }
 
