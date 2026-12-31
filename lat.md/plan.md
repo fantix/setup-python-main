@@ -96,7 +96,7 @@ The path has no version and no commit in it. We know it before we know anything 
 
 A small file in the folder records the build, so a folder that holds it is used as it is, see [[action#Build cache#Install folder reuse]].
 
-Because the path is fixed, `pythonLocation` stays the same when the interpreter changes. Some workflows put `pythonLocation` in their own cache keys. The README has to tell them to use the `commit` output instead.
+Because the path is fixed, `pythonLocation` stays the same when the interpreter changes. Some workflows put `pythonLocation` in their own cache keys. [[README.md]] tells them to use the `commit` output instead.
 
 The build cannot be moved to another path, which is why the install path is part of the cache key.
 
@@ -166,7 +166,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 14. `pip-version`.
 - [x] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step. Fail with a clear message when `cache` is anything but `pip`.
 - [x] 16. Reuse an install folder that already holds the right commit, for self-hosted runners.
-- [ ] 17. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
+- [x] 17. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
 - [ ] 18. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
 - [ ] 19. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.
 

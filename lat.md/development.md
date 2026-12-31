@@ -6,6 +6,7 @@ How the code is laid out and which commands check it. The action is TypeScript o
 
 Where things live in the repo.
 
+- [[README.md]] is the guide for users of the action.
 - [[action.yml]] declares the inputs, the outputs and the two entry points.
 - [[src]] holds the TypeScript. [[src/setup.ts]] is the main step and only calls [[src/main.ts#run]], so tests can import the code without running it. [[src/cache-save.ts]] is the post step in the same way, calling [[src/post.ts#runPost]].
 - [[dist]] holds the bundle that the runner executes. It is committed, so `uses: fantix/setup-python-main@<any ref>` works without a build step.
