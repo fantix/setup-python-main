@@ -4,9 +4,14 @@ Runs on the interpreter that was set up, after either this action or the
 real actions/setup-python. Each check prints PASS or FAIL. The script exits
 with 1 if any check failed.
 
-Example:
+Examples:
 
     python tests/e2e/check.py --python-version 3.15.3 --python-path /path/to/python
+    /path/to/python tests/e2e/check.py --build-only --commit <sha>
+
+--build-only runs just the checks on the interpreter itself, not the ones
+on PATH, the variables and the outputs. --commit adds the checks that only
+hold for this action.
 """
 
 import argparse
@@ -26,9 +31,17 @@ IS_LINUX = sys.platform.startswith("linux")
 CHECKS = []
 
 
-def check(fn):
-    CHECKS.append(fn)
-    return fn
+def check(fn=None, *, build=False, ours=False):
+    """Registers a check. build: it only looks at the interpreter. ours: it
+    only holds for this action, not for setup-python."""
+
+    def register(fn):
+        fn.build = build
+        fn.ours = ours
+        CHECKS.append(fn)
+        return fn
+
+    return register(fn) if fn else register
 
 
 def same_file(a, b):
@@ -141,8 +154,45 @@ def outputs(args):
     )
 
 
+# @lat: [[tests#End-to-end checks#Built from the commit]]
+@check(build=True, ours=True)
+def built_from_commit(args):
+    revision = sys._git[2]
+    assert len(revision) >= 7, f"sys._git has no revision: {sys._git}"
+    assert args.commit.startswith(revision), (
+        f"built from {revision}, expected {args.commit}"
+    )
+    version = subprocess.run(
+        [sys.executable, "-VV"], check=True, capture_output=True, text=True
+    ).stdout
+    print(version)
+    assert f":{revision}" in version, "python -VV does not show the commit"
+
+
+# @lat: [[tests#End-to-end checks#C decimal module]]
+@check(build=True, ours=True)
+def c_decimal(args):
+    # Our builds have libmpdec, unlike the Linux builds of setup-python.
+    import _decimal
+
+    print("libmpdec", getattr(_decimal, "__libmpdec_version__", "?"))
+
+
+# @lat: [[tests#End-to-end checks#Pip runs]]
+@check(build=True)
+def pip_runs(args):
+    out = subprocess.run(
+        [sys.executable, "-m", "pip", "--version"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    print(out)
+    assert out.startswith("pip "), f"unexpected output: {out!r}"
+
+
 # @lat: [[tests#End-to-end checks#Usual modules import]]
-@check
+@check(build=True)
 def modules(args):
     # Import the C modules where the plain module has a pure Python
     # fallback, so a missing library is not hidden. Not _decimal: the
@@ -167,7 +217,7 @@ def modules(args):
 
 
 # @lat: [[tests#End-to-end checks#Pip builds a C extension]]
-@check
+@check(build=True)
 def c_extension(args):
     with tempfile.TemporaryDirectory() as tmp:
         venv = Path(tmp) / "venv"
@@ -189,13 +239,22 @@ def c_extension(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--python-version", required=True)
-    parser.add_argument("--python-path", required=True)
+    parser.add_argument("--python-version")
+    parser.add_argument("--python-path")
+    parser.add_argument("--commit")
+    parser.add_argument("--build-only", action="store_true")
     args = parser.parse_args()
+    if not args.build_only and not (args.python_version and args.python_path):
+        parser.error("--python-version and --python-path are needed")
 
+    checks = [
+        fn
+        for fn in CHECKS
+        if (fn.build or not args.build_only) and (args.commit or not fn.ours)
+    ]
     print(sys.version)
     failed = []
-    for fn in CHECKS:
+    for fn in checks:
         print(f"::group::{fn.__name__}", flush=True)
         try:
             fn(args)

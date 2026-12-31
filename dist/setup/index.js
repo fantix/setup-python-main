@@ -1,8 +1,8 @@
 import { createRequire as __WEBPACK_EXTERNAL_createRequire } from "module";
 const __WEBPACK_EXTERNAL_createRequire_require = __WEBPACK_EXTERNAL_createRequire(import.meta.url);
-import { EOL as __WEBPACK_EXTERNAL_MODULE_os_EOL__, arch as __WEBPACK_EXTERNAL_MODULE_os_arch__, default as __WEBPACK_EXTERNAL_MODULE_os_default__, tmpdir as __WEBPACK_EXTERNAL_MODULE_os_tmpdir__ } from "os";
+import { EOL as __WEBPACK_EXTERNAL_MODULE_os_EOL__, arch as __WEBPACK_EXTERNAL_MODULE_os_arch__, availableParallelism as __WEBPACK_EXTERNAL_MODULE_os_availableParallelism__, default as __WEBPACK_EXTERNAL_MODULE_os_default__, tmpdir as __WEBPACK_EXTERNAL_MODULE_os_tmpdir__ } from "os";
 import { randomUUID as __WEBPACK_EXTERNAL_MODULE_crypto_randomUUID__ } from "crypto";
-import { appendFileSync as __WEBPACK_EXTERNAL_MODULE_fs_appendFileSync__, constants as __WEBPACK_EXTERNAL_MODULE_fs_constants__, existsSync as __WEBPACK_EXTERNAL_MODULE_fs_existsSync__, promises as __WEBPACK_EXTERNAL_MODULE_fs_promises__ } from "fs";
+import { appendFileSync as __WEBPACK_EXTERNAL_MODULE_fs_appendFileSync__, constants as __WEBPACK_EXTERNAL_MODULE_fs_constants__, existsSync as __WEBPACK_EXTERNAL_MODULE_fs_existsSync__, mkdirSync as __WEBPACK_EXTERNAL_MODULE_fs_mkdirSync__, promises as __WEBPACK_EXTERNAL_MODULE_fs_promises__, rmSync as __WEBPACK_EXTERNAL_MODULE_fs_rmSync__, symlinkSync as __WEBPACK_EXTERNAL_MODULE_fs_symlinkSync__ } from "fs";
 import { basename as __WEBPACK_EXTERNAL_MODULE_path_basename__, delimiter as __WEBPACK_EXTERNAL_MODULE_path_delimiter__, dirname as __WEBPACK_EXTERNAL_MODULE_path_dirname__, extname as __WEBPACK_EXTERNAL_MODULE_path_extname__, join as __WEBPACK_EXTERNAL_MODULE_path_join__, resolve as __WEBPACK_EXTERNAL_MODULE_path_resolve__, sep as __WEBPACK_EXTERNAL_MODULE_path_sep__ } from "path";
 import "http";
 import "https";
@@ -31574,7 +31574,7 @@ function error(message, properties = {}) {
  * @param properties optional properties to add to the annotation.
  */
 function warning(message, properties = {}) {
-    core_issueCommand('warning', core_toCommandProperties(properties), message instanceof Error ? message.toString() : message);
+    issueCommand('warning', toCommandProperties(properties), message instanceof Error ? message.toString() : message);
 }
 /**
  * Adds a notice issue
@@ -31599,13 +31599,13 @@ function info(message) {
  * @param name The name of the output group
  */
 function startGroup(name) {
-    core_issue('group', name);
+    issue('group', name);
 }
 /**
  * End an output group.
  */
 function endGroup() {
-    core_issue('endgroup');
+    issue('endgroup');
 }
 /**
  * Wrap an asynchronous function call in a group.
@@ -31676,6 +31676,219 @@ function getIDToken(aud) {
  */
 
 //# sourceMappingURL=core.js.map
+;// ./src/inputs.ts
+
+
+// Systems and architectures the action can build for.
+const SUPPORTED = {
+    linux: ['x64', 'arm64'],
+    darwin: ['arm64'],
+    win32: ['x64']
+};
+const SYSTEM_NAMES = {
+    linux: 'Linux',
+    darwin: 'macOS',
+    win32: 'Windows'
+};
+function systemName(platform) {
+    return SYSTEM_NAMES[platform] ?? platform;
+}
+// Fails unless the runner is one the action can build on, and the
+// architecture input, if given, matches the runner.
+function checkPlatform(platform, runnerArch, requested) {
+    const arches = SUPPORTED[platform];
+    if (!arches || !arches.includes(runnerArch)) {
+        throw new Error(`This action does not support ${systemName(platform)} on ${runnerArch}. ` +
+            'It runs on Linux x64 and arm64, macOS arm64 and Windows x64.');
+    }
+    if (requested && requested !== runnerArch) {
+        throw new Error(`The architecture input is ${requested}, but this runner is ` +
+            `${runnerArch}. The action builds for the runner it runs on, so ` +
+            'leave the input out or set it to match.');
+    }
+    return runnerArch;
+}
+function readInputs(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
+    return {
+        architecture: checkPlatform(platform, runnerArch, getInput('architecture').toLowerCase()),
+        freethreaded: getBooleanInput('freethreaded'),
+        cache: getInput('cache'),
+        cacheDependencyPath: getInput('cache-dependency-path'),
+        pipVersion: getInput('pip-version'),
+        updateEnvironment: getBooleanInput('update-environment'),
+        token: getInput('token')
+    };
+}
+
+;// ./src/linux.ts
+
+
+
+
+// The apt packages the build needs. Taken from CPython's
+// .github/workflows/posix-deps-apt.sh, without the ones only its tests use,
+// and with the real names of libncurses-dev and libreadline-dev.
+const APT_PACKAGES = [
+    'build-essential',
+    'pkg-config',
+    'libb2-dev',
+    'libbz2-dev',
+    'libffi-dev',
+    'libgdbm-compat-dev',
+    'libgdbm-dev',
+    'liblzma-dev',
+    'libmpdec-dev',
+    'libncurses-dev',
+    'libreadline-dev',
+    'libsqlite3-dev',
+    'libssl-dev',
+    'libzstd-dev',
+    'tk-dev',
+    'uuid-dev',
+    'zlib1g-dev'
+];
+// Picks the packages that dpkg-query did not report as installed. Each
+// line of its output is "<package> <status>".
+function missingPackages(packages, dpkgOutput) {
+    const installed = new Set();
+    for (const line of dpkgOutput.split('\n')) {
+        const [name, ...status] = line.trim().split(/\s+/);
+        if (status.join(' ') === 'install ok installed') {
+            // Multi-arch packages show up as name:arch.
+            installed.add(name.split(':')[0]);
+        }
+    }
+    return packages.filter(p => !installed.has(p));
+}
+// Picks the package names from apt-cache show output.
+function knownPackages(aptCacheOutput) {
+    const known = new Set();
+    for (const line of aptCacheOutput.split('\n')) {
+        const match = /^Package:\s*(\S+)/.exec(line);
+        if (match) {
+            known.add(match[1]);
+        }
+    }
+    return known;
+}
+// Runs an apt command as root. Runners have passwordless sudo. A container
+// job often runs as root and has no sudo. sudo drops the environment, so
+// env sets the variable after sudo.
+function apt(args) {
+    const env = 'DEBIAN_FRONTEND=noninteractive';
+    if (process.getuid?.() === 0) {
+        return exec(args[0], args.slice(1), {
+            env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' }
+        });
+    }
+    // -n: fail at once instead of asking for a password.
+    return exec('sudo', ['-n', 'env', env, ...args]);
+}
+async function installedState() {
+    try {
+        const { stdout } = await getExecOutput('dpkg-query', ['--show', '--showformat=${Package} ${Status}\\n', ...APT_PACKAGES], { silent: true, ignoreReturnCode: true });
+        return stdout;
+    }
+    catch (err) {
+        throw new Error('The Linux build needs dpkg and apt, as on Ubuntu and Debian. ' +
+            err.message);
+    }
+}
+async function installPackages() {
+    startGroup('Install build dependencies');
+    try {
+        const missing = missingPackages(APT_PACKAGES, await installedState());
+        if (missing.length === 0) {
+            info('All build dependencies are installed.');
+            return;
+        }
+        await apt(['apt-get', 'update', '-q']);
+        // Some releases lack a package, such as libmpdec-dev on Ubuntu 24.04.
+        // Build without it rather than fail.
+        const { stdout } = await getExecOutput('apt-cache', ['show', '--no-all-versions', ...missing], { silent: true, ignoreReturnCode: true });
+        const known = knownPackages(stdout);
+        const unknown = missing.filter(p => !known.has(p));
+        if (unknown.length > 0) {
+            warning(`apt has no ${unknown.join(', ')} here. The build goes on without ` +
+                'it, so some modules may be missing or slower.');
+        }
+        const toInstall = missing.filter(p => known.has(p));
+        if (toInstall.length > 0) {
+            info(`Installing: ${toInstall.join(' ')}`);
+            await apt([
+                'apt-get',
+                'install',
+                '-yq',
+                '--no-install-recommends',
+                ...toInstall
+            ]);
+        }
+    }
+    finally {
+        endGroup();
+    }
+}
+function configureArgs(prefix, freethreaded) {
+    const args = [
+        `--prefix=${prefix}`,
+        '--enable-shared',
+        // So the interpreter finds libpython without LD_LIBRARY_PATH.
+        `LDFLAGS=-Wl,-rpath,${__WEBPACK_EXTERNAL_MODULE_path_join__(prefix, 'lib')}`
+    ];
+    if (freethreaded) {
+        args.push('--disable-gil');
+    }
+    return args;
+}
+// Builds the source in srcDir and installs it into prefix.
+async function buildLinux(srcDir, prefix, freethreaded) {
+    await installPackages();
+    const jobs = `-j${__WEBPACK_EXTERNAL_MODULE_os_availableParallelism__()}`;
+    startGroup('Configure');
+    try {
+        await exec('./configure', configureArgs(prefix, freethreaded), {
+            cwd: srcDir
+        });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Build');
+    try {
+        await exec('make', [jobs], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+    startGroup('Install');
+    try {
+        await exec('make', ['install'], { cwd: srcDir });
+    }
+    finally {
+        endGroup();
+    }
+}
+
+;// ./src/paths.ts
+
+// The install folder: <tool cache>/cpython-main/<arch>, with -freethreaded
+// added for a free-threaded build. It holds no version and no commit, so it
+// is known before the build and stays the same from one commit to the next.
+function installDir(arch, freethreaded) {
+    const toolCache = process.env.RUNNER_TOOL_CACHE;
+    if (!toolCache) {
+        throw new Error('RUNNER_TOOL_CACHE is not set. Is this a GitHub runner?');
+    }
+    const name = freethreaded ? `${arch}-freethreaded` : arch;
+    return __WEBPACK_EXTERNAL_MODULE_path_join__(toolCache, 'cpython-main', name);
+}
+// Where the build puts the python executable inside the install folder.
+function pythonPath(dir, platform = process.platform) {
+    return platform === 'win32'
+        ? __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'python.exe')
+        : __WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin', 'python');
+}
+
 ;// ./src/commit.ts
 
 
@@ -31760,51 +31973,87 @@ async function findCommit(token) {
     return sha;
 }
 
-;// ./src/inputs.ts
+;// ./src/source.ts
 
 
-// Systems and architectures the action can build for.
-const SUPPORTED = {
-    linux: ['x64', 'arm64'],
-    darwin: ['arm64'],
-    win32: ['x64']
-};
-const SYSTEM_NAMES = {
-    linux: 'Linux',
-    darwin: 'macOS',
-    win32: 'Windows'
-};
-function systemName(platform) {
-    return SYSTEM_NAMES[platform] ?? platform;
-}
-// Fails unless the runner is one the action can build on, and the
-// architecture input, if given, matches the runner.
-function checkPlatform(platform, runnerArch, requested) {
-    const arches = SUPPORTED[platform];
-    if (!arches || !arches.includes(runnerArch)) {
-        throw new Error(`This action does not support ${systemName(platform)} on ${runnerArch}. ` +
-            'It runs on Linux x64 and arm64, macOS arm64 and Windows x64.');
+
+
+// Gets the source of one commit into dir, as a git checkout of a local
+// branch named main. The build reads the commit from .git, so python -VV
+// shows it, like "heads/main:5a24798".
+async function fetchSource(commit, dir) {
+    startGroup(`Fetch CPython ${commit}`);
+    try {
+        __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
+        __WEBPACK_EXTERNAL_MODULE_fs_mkdirSync__(dir, { recursive: true });
+        const git = (...args) => exec('git', args, { cwd: dir });
+        await git('init', '--quiet');
+        await git('fetch', '--quiet', '--depth=1', '--no-tags', `https://github.com/${CPYTHON_REPO}.git`, commit);
+        await git('checkout', '--quiet', '-B', CPYTHON_BRANCH, 'FETCH_HEAD');
     }
-    if (requested && requested !== runnerArch) {
-        throw new Error(`The architecture input is ${requested}, but this runner is ` +
-            `${runnerArch}. The action builds for the runner it runs on, so ` +
-            'leave the input out or set it to match.');
+    finally {
+        endGroup();
     }
-    return runnerArch;
 }
-function readInputs(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_MODULE_os_arch__()) {
-    return {
-        architecture: checkPlatform(platform, runnerArch, getInput('architecture').toLowerCase()),
-        freethreaded: getBooleanInput('freethreaded'),
-        cache: getInput('cache'),
-        cacheDependencyPath: getInput('cache-dependency-path'),
-        pipVersion: getInput('pip-version'),
-        updateEnvironment: getBooleanInput('update-environment'),
-        token: getInput('token')
-    };
+
+;// ./src/build.ts
+
+
+
+
+
+
+
+
+// Systems whose build code is written.
+const BUILDS = {
+    linux: buildLinux
+};
+function checkBuildWritten(platform) {
+    if (!BUILDS[platform]) {
+        throw new Error(`The build for ${systemName(platform)} is not written yet. ` +
+            'For now this action only builds on Linux.');
+    }
+}
+// Adds the plain names that make install leaves out: python and pip next
+// to python3 and pip3.
+function addPlainNames(binDir) {
+    for (const [name, target] of [
+        ['python', 'python3'],
+        ['pip', 'pip3']
+    ]) {
+        const link = __WEBPACK_EXTERNAL_MODULE_path_join__(binDir, name);
+        if (!__WEBPACK_EXTERNAL_MODULE_fs_existsSync__(link) && __WEBPACK_EXTERNAL_MODULE_fs_existsSync__(__WEBPACK_EXTERNAL_MODULE_path_join__(binDir, target))) {
+            __WEBPACK_EXTERNAL_MODULE_fs_symlinkSync__(target, link);
+        }
+    }
+}
+// Checks that python -VV names the commit, like "(heads/main:5a24798, ...".
+function checkVersionText(text, commit) {
+    const match = /\(\S*?:([0-9a-f]{7,40})[,)]/.exec(text);
+    if (!match || !commit.startsWith(match[1])) {
+        throw new Error(`python -VV does not show commit ${commit.slice(0, 12)}: ${text.trim()}`);
+    }
+}
+// Builds the commit into the install folder and returns the path to the
+// python executable.
+async function build(commit, inputs, platform = process.platform) {
+    checkBuildWritten(platform);
+    const dir = installDir(inputs.architecture, inputs.freethreaded);
+    const srcDir = __WEBPACK_EXTERNAL_MODULE_path_join__(process.env.RUNNER_TEMP || __WEBPACK_EXTERNAL_MODULE_os_tmpdir__(), 'cpython-main-source');
+    await fetchSource(commit, srcDir);
+    // The folder may hold an older build. Start clean.
+    __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
+    await BUILDS[platform](srcDir, dir, inputs.freethreaded);
+    addPlainNames(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, 'bin'));
+    const python = pythonPath(dir, platform);
+    const { stdout } = await getExecOutput(python, ['-VV']);
+    checkVersionText(stdout, commit);
+    return python;
 }
 
 ;// ./src/main.ts
+
 
 
 
@@ -31815,8 +32064,11 @@ async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_
     try {
         const inputs = readInputs(platform, runnerArch);
         info(`Architecture: ${inputs.architecture}`);
+        checkBuildWritten(platform);
         const commit = await findCommit(inputs.token);
         setOutput('commit', commit);
+        const python = await build(commit, inputs, platform);
+        info(`Built ${python}`);
     }
     catch (err) {
         setFailed(err.message);

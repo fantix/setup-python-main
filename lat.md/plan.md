@@ -77,7 +77,7 @@ The Python problem matcher is turned on in every case, as setup-python does.
 
 The action builds for the runner it is called on. A job on `macos-latest` gets a macOS build, and a job on `windows-latest` gets a Windows build.
 
-The goal is GitHub-hosted Ubuntu on x64 and arm64, macOS on arm64, and Windows on x64. Each of the three systems needs its own build code. We write that code for Linux first, then macOS, then Windows. On macOS on Intel, on Windows on arm64, and on a system whose build is not written yet, the action fails with a clear message.
+The goal is GitHub-hosted Ubuntu on x64 and arm64, macOS on arm64, and Windows on x64. We test on Ubuntu 26.04 (`ubuntu-latest` and `ubuntu-26.04-arm`). Ubuntu 24.04 should work too, but is not tested and may lack the C `decimal` module, see [[action#Building#Linux]]. Each of the three systems needs its own build code. We write that code for Linux first, then macOS, then Windows. On macOS on Intel, on Windows on arm64, and on a system whose build is not written yet, the action fails with a clear message.
 
 Self-hosted runners and jobs that run in a container should work when the build tools are there, but we do not test them.
 
@@ -132,15 +132,10 @@ The cleanup covers all branches, not only the current one. An entry for an older
 
 ### Building
 
-We build a normal release interpreter with no PGO and no LTO. Here a short build matters more than a fast interpreter.
+See [[action#Building]]. Still to write:
 
-- Fetch the source of the exact commit in a way that lets the build record it, so `python -VV` shows the commit.
-- Linux: install the apt packages that are missing, then `./configure --prefix=<install folder> --enable-shared` with an rpath to the install `lib` folder, `make -j`, `make install`. Take the package list from `.github/workflows/posix-deps-apt.sh` in CPython and drop what is only needed for its tests.
 - macOS: get OpenSSL, xz and the other libraries from Homebrew, then build the same way as on Linux.
 - Windows: `PCbuild\build.bat`, then `PC\layout` to make an install folder.
-- After the install, make sure the `python` and `pip` names exist and run `python -VV` as a check.
-
-The interpreter links against the libraries we installed for the build. So the same package install has to run before a cached build is used.
 
 ### Install folder
 
@@ -212,7 +207,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 4. End-to-end test setup: a workflow that runs the action with `uses: ./` on Ubuntu, macOS and Windows, and the check script from [[plan#How it works#Testing]]. Write the checks that setup-python has to pass too, and run them after the real `actions/setup-python` to prove them right. They do not run against our own action until step 8. Until then it only has to run.
 - [x] 5. Declare the inputs and outputs in `action.yml` and parse them. Fail when `architecture` differs from the runner, and on macOS on Intel and Windows on arm64.
 - [x] 6. Find the latest commit on `main`: API first, `git ls-remote` as fallback, the test-only pin. Set the `commit` output.
-- [ ] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
+- [x] 7. Linux build: fetch the source at that commit and build it into the install folder. End to end on Ubuntu x64 and arm64, call the interpreter by its path in the install folder and check that `python -VV` shows the commit, that `pip` works, and that modules such as `ssl`, `sqlite3`, `ctypes` and `lzma` import. On macOS and Windows, fail with a clear message for now and test for that message.
 - [ ] 8. Set up the environment: `PATH`, the variables, the `python-version` and `python-path` outputs, the problem matcher, `update-environment: false`. The checks shared with setup-python now pass for our action on Linux.
 - [ ] 9. Build cache: restore by exact key, check the restored build, save right after a build, set `build-cache-hit`. Test end to end that a second job on the same commit gets a hit, with a cache key name of its own for each run.
 - [ ] 10. Cache cleanup, following the rules in [[plan#How it works#Cache cleanup]].
@@ -234,6 +229,7 @@ Ideas that are not part of the plan. Pick one up only after the owner says so.
 - An input that allows falling back to the last cached build when `main` does not compile. Off by default.
 - Inputs for more build options, such as `debug` and `jit`.
 - macOS on Intel and Windows on arm64.
+- Build mpdecimal from source where apt does not have `libmpdec-dev`, such as on Ubuntu 24.04, so `decimal` is fast there too.
 - Dependency cache for pipenv and poetry, ported from setup-python like the pip one.
 - uv. setup-python has no `cache: uv`. Its maintainers said no for now in pull request 818, gave no reason, and said they may come back to it. The request in issue 822 was closed by its author. People use `astral-sh/setup-uv`, which does its own caching. We leave uv out too for now. Two things to look at when this comes up: whether uv picks up our interpreter from `PATH` without extra setup, and whether a `cache: uv` value is worth adding here.
 - Prebuilt builds published from this repo on a schedule, so that most runs download instead of build.

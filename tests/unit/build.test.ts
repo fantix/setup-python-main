@@ -1,0 +1,112 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import * as exec from '@actions/exec';
+import {addPlainNames, build, checkVersionText} from '../../src/build.js';
+import {buildLinux} from '../../src/linux.js';
+import {fetchSource} from '../../src/source.js';
+import {Inputs} from '../../src/inputs.js';
+
+vi.mock('@actions/exec');
+vi.mock('../../src/linux.js');
+vi.mock('../../src/source.js');
+
+const COMMIT = '5a2479894de2426ffda278a1b81424cbc90ab5c2';
+const INPUTS: Inputs = {
+  architecture: 'x64',
+  freethreaded: false,
+  cache: '',
+  cacheDependencyPath: '',
+  pipVersion: '',
+  updateEnvironment: true,
+  token: ''
+};
+
+let tmp: string;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'spm-test-'));
+  process.env.RUNNER_TOOL_CACHE = path.join(tmp, 'tool-cache');
+  process.env.RUNNER_TEMP = path.join(tmp, 'temp');
+});
+
+afterEach(() => {
+  fs.rmSync(tmp, {recursive: true, force: true});
+  delete process.env.RUNNER_TOOL_CACHE;
+  delete process.env.RUNNER_TEMP;
+});
+
+describe('checkVersionText', () => {
+  // @lat: [[tests#Building#Checks that python -VV shows the commit]]
+  it.each([
+    'Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026, 12:00:00) [GCC 13.3.0]',
+    'Python 3.16.0a3+ (heads/main:5a2479894de, Dec 30 2026, 12:00:00)',
+    'Python 3.16.0a3+ (main:5a24798) [Clang]'
+  ])('accepts %s', text => {
+    expect(() => checkVersionText(text, COMMIT)).not.toThrow();
+  });
+
+  it.each([
+    'Python 3.16.0a3+ (heads/main:1234567, Dec 30 2026, 12:00:00)',
+    'Python 3.16.0a3+ (main, Dec 30 2026, 12:00:00)',
+    ''
+  ])('rejects %s', text => {
+    expect(() => checkVersionText(text, COMMIT)).toThrow(
+      'python -VV does not show commit 5a2479894de2'
+    );
+  });
+});
+
+describe('addPlainNames', () => {
+  // @lat: [[tests#Building#Adds python and pip]]
+  it('links python and pip to python3 and pip3', () => {
+    fs.writeFileSync(path.join(tmp, 'python3'), '');
+    fs.writeFileSync(path.join(tmp, 'pip3'), '');
+    addPlainNames(tmp);
+    expect(fs.readlinkSync(path.join(tmp, 'python'))).toBe('python3');
+    expect(fs.readlinkSync(path.join(tmp, 'pip'))).toBe('pip3');
+    // A second call leaves the links alone.
+    addPlainNames(tmp);
+  });
+});
+
+describe('build', () => {
+  // @lat: [[tests#Building#Builds into the install folder]]
+  it('fetches, builds into the install folder and checks the result', async () => {
+    const dir = path.join(tmp, 'tool-cache', 'cpython-main', 'x64');
+    fs.mkdirSync(dir, {recursive: true});
+    fs.writeFileSync(path.join(dir, 'old-build'), '');
+    vi.mocked(buildLinux).mockImplementation(async (_src, prefix) => {
+      fs.mkdirSync(path.join(prefix, 'bin'), {recursive: true});
+      fs.writeFileSync(path.join(prefix, 'bin', 'python3'), '');
+    });
+    vi.mocked(exec.getExecOutput).mockResolvedValue({
+      exitCode: 0,
+      stdout: 'Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026)\n',
+      stderr: ''
+    });
+
+    const python = await build(COMMIT, INPUTS, 'linux');
+
+    const src = path.join(tmp, 'temp', 'cpython-main-source');
+    expect(fetchSource).toHaveBeenCalledWith(COMMIT, src);
+    expect(buildLinux).toHaveBeenCalledWith(src, dir, false);
+    expect(fs.existsSync(path.join(dir, 'old-build'))).toBe(false);
+    expect(python).toBe(path.join(dir, 'bin', 'python'));
+    expect(exec.getExecOutput).toHaveBeenCalledWith(python, ['-VV']);
+  });
+
+  // @lat: [[tests#Building#Fails when the build shows another commit]]
+  it('fails when python -VV shows another commit', async () => {
+    vi.mocked(exec.getExecOutput).mockResolvedValue({
+      exitCode: 0,
+      stdout: 'Python 3.16.0a3+ (heads/main:1234567, Dec 30 2026)\n',
+      stderr: ''
+    });
+    await expect(build(COMMIT, INPUTS, 'linux')).rejects.toThrow(
+      'python -VV does not show commit'
+    );
+  });
+});
