@@ -145,9 +145,9 @@ def outputs(args):
 @check
 def modules(args):
     # Import the C modules where the plain module has a pure Python
-    # fallback, so a missing library is not hidden.
+    # fallback, so a missing library is not hidden. Not _decimal: the
+    # Linux builds of setup-python do not have it.
     names = [
-        "_decimal",
         "_hashlib",
         "bz2",
         "ctypes",
