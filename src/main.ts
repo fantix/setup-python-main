@@ -5,7 +5,6 @@ import {findCommit} from './commit.js';
 import {
   addProblemMatcher,
   formatVersion,
-  readVersion,
   updateEnvironment
 } from './environment.js';
 import {readInputs} from './inputs.js';
@@ -48,13 +47,12 @@ export async function run(
       inputs.cache,
       inputs.cacheDependencyPath
     );
-    const {dir, python, cacheHit} = await getInterpreter(
+    const {dir, python, info, cacheHit} = await getInterpreter(
       commit,
       inputs,
       platform
     );
     core.setOutput('build-cache-hit', cacheHit);
-    const info = await readVersion(python);
     const version = formatVersion(info);
     core.info(`Python ${version} is at ${python}`);
     core.setOutput('python-version', version);

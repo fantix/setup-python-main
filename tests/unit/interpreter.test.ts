@@ -9,12 +9,23 @@ import {Inputs} from '../../src/inputs.js';
 import {getInterpreter} from '../../src/interpreter.js';
 import {deleteEntries, listEntries} from '../../src/cache-cleanup.js';
 import {PIN_VARIABLE} from '../../src/commit.js';
+import {readVersion} from '../../src/environment.js';
+import {
+  InstallRecord,
+  RECORD_FILE,
+  readRecord,
+  writeRecord
+} from '../../src/install-record.js';
 
 vi.mock('@actions/core', async importOriginal => ({
   ...(await importOriginal<object>()),
   warning: vi.fn()
 }));
 vi.mock('../../src/build.js');
+vi.mock('../../src/environment.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  readVersion: vi.fn()
+}));
 vi.mock('../../src/cache-cleanup.js', async importOriginal => ({
   ...(await importOriginal<object>()),
   listEntries: vi.fn(),
@@ -62,8 +73,20 @@ beforeEach(() => {
     return '/python';
   });
   vi.mocked(saveBuild).mockImplementation(async () => {
+    // The record stays out of the cache entry, so a restore that stops
+    // halfway leaves no record behind.
+    expect(readRecord(dir)).toBeUndefined();
     order.push('save');
     return true;
+  });
+  vi.mocked(readVersion).mockResolvedValue({
+    major: 3,
+    minor: 16,
+    micro: 0,
+    releaselevel: 'alpha',
+    serial: 3,
+    freethreaded: false,
+    userScripts: ''
   });
   vi.mocked(listEntries).mockImplementation(async () => {
     order.push('list');
@@ -94,7 +117,125 @@ afterEach(() => {
   delete process.env[PIN_VARIABLE];
 });
 
+// What a build of COMMIT in this test writes into the install folder.
+const RECORD: InstallRecord = {
+  commit: COMMIT,
+  recipe: 'r1',
+  osRelease: 'ubuntu-26.04',
+  arch: 'x64',
+  freethreaded: false,
+  version: '3.16.0-alpha.3',
+  source: 'build',
+  installedAt: '2026-01-02T03:04:05.000Z'
+};
+
 describe('getInterpreter', () => {
+  // @lat: [[tests#Install folder reuse#Uses a folder that holds the build]]
+  it('uses the install folder when it holds this build', async () => {
+    writeRecord(dir, RECORD);
+    const result = await getInterpreter(COMMIT, INPUTS, 'linux');
+    expect(result).toMatchObject({dir, python: '/python', cacheHit: true});
+    expect(result.info.serial).toBe(3);
+    expect(order).toEqual(['prepare', 'verify']);
+    // Not written again.
+    expect(readRecord(dir)).toEqual(RECORD);
+    expect(fs.existsSync(path.join(dir, 'old-build'))).toBe(true);
+    expect(restoreBuild).not.toHaveBeenCalled();
+  });
+
+  // @lat: [[tests#Install folder reuse#Replaces a folder with another build]]
+  it('replaces the install folder when it holds another build', async () => {
+    writeRecord(dir, {...RECORD, commit: 'b'.repeat(40)});
+    vi.mocked(restoreBuild).mockImplementation(async () => {
+      expect(fs.existsSync(path.join(dir, 'old-build'))).toBe(false);
+      order.push('restore');
+      return true;
+    });
+    const result = await getInterpreter(COMMIT, INPUTS, 'linux');
+    expect(result.cacheHit).toBe(true);
+    expect(order).toEqual(['prepare', 'restore', 'verify']);
+    expect(readRecord(dir)).toMatchObject({commit: COMMIT, source: 'cache'});
+  });
+
+  // @lat: [[tests#Install folder reuse#Replaces a folder that does not work]]
+  it('replaces the install folder when its build does not work', async () => {
+    writeRecord(dir, RECORD);
+    vi.mocked(verify).mockImplementationOnce(async () => {
+      order.push('verify');
+      throw new Error('no ssl');
+    });
+    vi.mocked(restoreBuild).mockImplementation(async () => {
+      expect(fs.existsSync(path.join(dir, 'old-build'))).toBe(false);
+      order.push('restore');
+      return true;
+    });
+    const result = await getInterpreter(COMMIT, INPUTS, 'linux');
+    expect(result.cacheHit).toBe(true);
+    expect(core.warning).toHaveBeenCalledWith(
+      expect.stringContaining('does not work, so it is replaced: no ssl')
+    );
+    expect(order).toEqual(['prepare', 'verify', 'restore', 'verify']);
+  });
+
+  // @lat: [[tests#Install folder reuse#Records the build]]
+  it('records a build after the save', async () => {
+    vi.mocked(restoreBuild).mockResolvedValue(false);
+    const result = await getInterpreter(COMMIT, INPUTS, 'linux');
+    const record = readRecord(dir);
+    expect(record).toEqual({...RECORD, installedAt: expect.any(String)});
+    expect(Date.parse(record!.installedAt)).not.toBeNaN();
+    expect(fs.existsSync(path.join(dir, RECORD_FILE))).toBe(true);
+    expect(result.info.serial).toBe(3);
+  });
+
+  // @lat: [[tests#Install folder reuse#Records a restored build]]
+  it('records a restored build after the check', async () => {
+    vi.mocked(restoreBuild).mockResolvedValue(true);
+    await getInterpreter(COMMIT, INPUTS, 'linux');
+    expect(readRecord(dir)).toEqual({
+      ...RECORD,
+      source: 'cache',
+      installedAt: expect.any(String)
+    });
+  });
+
+  it('records the rebuild, not a restored build that does not work', async () => {
+    vi.mocked(restoreBuild).mockResolvedValue(true);
+    vi.mocked(verify).mockImplementationOnce(async () => {
+      // Nothing is recorded before the check.
+      expect(readRecord(dir)).toBeUndefined();
+      throw new Error('broken');
+    });
+    const result = await getInterpreter(COMMIT, INPUTS, 'linux');
+    expect(result.cacheHit).toBe(false);
+    expect(readRecord(dir)).toMatchObject({source: 'build'});
+  });
+
+  it('leaves no record when the build does not work', async () => {
+    vi.mocked(restoreBuild).mockResolvedValue(true);
+    vi.mocked(verify).mockRejectedValue(new Error('broken'));
+    await expect(getInterpreter(COMMIT, INPUTS, 'linux')).rejects.toThrow(
+      'broken'
+    );
+    expect(readRecord(dir)).toBeUndefined();
+  });
+
+  // @lat: [[tests#Install folder reuse#A failed record only warns]]
+  it('only warns when the record cannot be written', async () => {
+    vi.mocked(restoreBuild).mockImplementation(async () => {
+      // A file where the install folder should be makes the write fail.
+      fs.rmSync(dir, {recursive: true, force: true});
+      fs.writeFileSync(dir, '');
+      return true;
+    });
+    const result = await getInterpreter(COMMIT, INPUTS, 'linux');
+    expect(result.cacheHit).toBe(true);
+    expect(core.warning).toHaveBeenCalledWith(
+      expect.stringContaining('Could not record the build')
+    );
+    expect(deleteEntries).not.toHaveBeenCalled();
+  });
+
   // @lat: [[tests#Build cache#A hit skips the build]]
   it('uses a cached build that works', async () => {
     vi.mocked(restoreBuild).mockImplementation(async () => {
@@ -104,7 +245,7 @@ describe('getInterpreter', () => {
       return true;
     });
     const result = await getInterpreter(COMMIT, INPUTS, 'linux');
-    expect(result).toEqual({dir, python: '/python', cacheHit: true});
+    expect(result).toMatchObject({dir, python: '/python', cacheHit: true});
     expect(order).toEqual(['prepare', 'restore', 'verify']);
     const key = vi.mocked(restoreBuild).mock.calls[0][1];
     expect(key).toMatch(/^setup-python-main-build-ubuntu-26\.04-x64-/);
@@ -115,7 +256,7 @@ describe('getInterpreter', () => {
   it('builds, checks and saves on a miss', async () => {
     vi.mocked(restoreBuild).mockResolvedValue(false);
     const result = await getInterpreter(COMMIT, INPUTS, 'linux');
-    expect(result).toEqual({dir, python: '/python', cacheHit: false});
+    expect(result).toMatchObject({dir, python: '/python', cacheHit: false});
     expect(order).toEqual(['prepare', 'list', 'build', 'verify', 'save']);
     expect(saveBuild).toHaveBeenCalledWith(
       dir,

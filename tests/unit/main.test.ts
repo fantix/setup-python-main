@@ -24,15 +24,6 @@ vi.mock('../../src/commit.js', () => ({
 }));
 vi.mock('../../src/environment.js', async importOriginal => ({
   ...(await importOriginal<object>()),
-  readVersion: vi.fn(async () => ({
-    major: 3,
-    minor: 16,
-    micro: 0,
-    releaselevel: 'alpha',
-    serial: 3,
-    freethreaded: false,
-    userScripts: '/home/u/.local/bin'
-  })),
   updateEnvironment: vi.fn(),
   addProblemMatcher: vi.fn()
 }));
@@ -54,6 +45,15 @@ vi.mock('../../src/interpreter.js', () => ({
   getInterpreter: vi.fn(async () => ({
     dir: '/tc/cpython-main/x64',
     python: '/tc/cpython-main/x64/bin/python',
+    info: {
+      major: 3,
+      minor: 16,
+      micro: 0,
+      releaselevel: 'alpha',
+      serial: 3,
+      freethreaded: false,
+      userScripts: '/home/u/.local/bin'
+    },
     cacheHit: true
   }))
 }));

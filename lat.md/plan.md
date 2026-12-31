@@ -54,7 +54,7 @@ GitHub already prints a warning when a workflow passes an input that the action 
 
 The three outputs of setup-python, plus two of our own.
 
-`commit` is the full hash of the CPython commit that was built, and `build-cache-hit` is `true` when the interpreter came from the build cache. All are done, see [[action#Outputs and environment]] and [[action#Dependency cache]] for `cache-hit`.
+`commit` is the full hash of the CPython commit that was built, and `build-cache-hit` is `true` when nothing was built. All are done, see [[action#Outputs and environment]] and [[action#Dependency cache]] for `cache-hit`.
 
 ### Environment
 
@@ -94,7 +94,7 @@ The interpreter lives in the runner tool cache at `cpython-main/<arch>`, with `-
 
 The path has no version and no commit in it. We know it before we know anything about the build, and it stays the same from one commit to the next. A self-hosted runner then keeps one copy, and a cached virtualenv keeps pointing at a real interpreter.
 
-A small file in the folder records the commit, the version, the build options and the build time. If the folder is already there and the file matches, use it and skip the cache.
+A small file in the folder records the build, so a folder that holds it is used as it is, see [[action#Build cache#Install folder reuse]].
 
 Because the path is fixed, `pythonLocation` stays the same when the interpreter changes. Some workflows put `pythonLocation` in their own cache keys. The README has to tell them to use the `commit` output instead.
 
@@ -165,7 +165,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 13. `freethreaded` on all platforms.
 - [x] 14. `pip-version`.
 - [x] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step. Fail with a clear message when `cache` is anything but `pip`.
-- [ ] 16. Reuse an install folder that already holds the right commit, for self-hosted runners.
+- [x] 16. Reuse an install folder that already holds the right commit, for self-hosted runners.
 - [ ] 17. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
 - [ ] 18. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
 - [ ] 19. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.

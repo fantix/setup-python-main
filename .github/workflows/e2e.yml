@@ -97,7 +97,15 @@ jobs:
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
           ${{ matrix.freethreaded && '--freethreaded' || '' }}
-      # Again on the same commit: now it must come from the build cache.
+      # Again on the same commit, without the install folder: now it must
+      # come from the build cache.
+      - name: Delete the install folder
+        if: ${{ env.SAME_REPO == 'true' }}
+        shell: bash
+        run: |
+          dir=$pythonLocation
+          if command -v cygpath > /dev/null; then dir=$(cygpath -u "$dir"); fi
+          rm -rf "$dir"
       - uses: ./
         id: again
         if: ${{ env.SAME_REPO == 'true' }}
@@ -113,6 +121,44 @@ jobs:
           PYTHON_PATH: ${{ steps.again.outputs.python-path }}
           COMMIT: ${{ steps.again.outputs.commit }}
           BUILD_CACHE_HIT: ${{ steps.again.outputs.build-cache-hit }}
+        run: >-
+          python tests/e2e/check.py
+          --python-version "$PYTHON_VERSION"
+          --python-path "$PYTHON_PATH"
+          --commit "$COMMIT"
+          --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit true
+          ${{ matrix.freethreaded && '--freethreaded' || '' }}
+      # And once more with the install folder in place, as on a self-hosted
+      # runner: the folder must be used as it is, not unpacked again.
+      - name: Mark the install folder
+        shell: bash
+        run: |
+          dir=$pythonLocation
+          if command -v cygpath > /dev/null; then dir=$(cygpath -u "$dir"); fi
+          touch "$dir/e2e-kept"
+      - uses: ./
+        id: reuse
+        env:
+          SETUP_PYTHON_MAIN_COMMIT: ${{ steps.setup.outputs.commit }}
+        with:
+          freethreaded: ${{ matrix.freethreaded }}
+      - name: Check that the install folder was used as it is
+        shell: bash
+        env:
+          PYTHON_PATH: ${{ steps.reuse.outputs.python-path }}
+          BUILD_CACHE_HIT: ${{ steps.reuse.outputs.build-cache-hit }}
+        run: |
+          dir=$pythonLocation
+          if command -v cygpath > /dev/null; then dir=$(cygpath -u "$dir"); fi
+          [ -f "$dir/e2e-kept" ] || { echo "The install folder was replaced."; exit 1; }
+          [ "$BUILD_CACHE_HIT" = true ] || { echo "build-cache-hit is $BUILD_CACHE_HIT"; exit 1; }
+      - name: Run the checks on the reused folder
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ steps.reuse.outputs.python-version }}
+          PYTHON_PATH: ${{ steps.reuse.outputs.python-path }}
+          COMMIT: ${{ steps.reuse.outputs.commit }}
+          BUILD_CACHE_HIT: ${{ steps.reuse.outputs.build-cache-hit }}
         run: >-
           python tests/e2e/check.py
           --python-version "$PYTHON_VERSION"

@@ -100687,6 +100687,59 @@ async function deleteEntries(token, entries) {
     }
 }
 
+;// ./src/install-record.ts
+// A small file in the install folder that says which build is in it, so a
+// runner that keeps its tool cache, like a self-hosted one, can reuse it.
+// It is written only after this run checked the folder, and never goes
+// into the build cache, so a restore that stopped halfway has no record.
+
+
+
+const RECORD_FILE = 'setup-python-main.json';
+function makeRecord(parts, version, source, installedAt = new Date()) {
+    return {
+        commit: parts.commit,
+        recipe: RECIPE_VERSION,
+        osRelease: parts.osRelease,
+        arch: parts.arch,
+        freethreaded: parts.freethreaded,
+        version,
+        source,
+        installedAt: installedAt.toISOString()
+    };
+}
+// Written after the build or the restore passed the check, and after the
+// save, so the cache entry does not have it.
+function writeRecord(dir, record) {
+    __WEBPACK_EXTERNAL_MODULE_fs_mkdirSync__(dir, { recursive: true });
+    __WEBPACK_EXTERNAL_MODULE_fs_writeFileSync__(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, RECORD_FILE), JSON.stringify(record, null, 2) + '\n');
+}
+// Deletes the record, so the folder is no longer taken for a whole build.
+function removeRecord(dir) {
+    __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, RECORD_FILE), { force: true });
+}
+// The record in dir, or undefined when there is none or it cannot be read.
+function readRecord(dir) {
+    try {
+        const record = JSON.parse(__WEBPACK_EXTERNAL_MODULE_fs_readFileSync__(__WEBPACK_EXTERNAL_MODULE_path_join__(dir, RECORD_FILE), 'utf8'));
+        return typeof record === 'object' && record !== null
+            ? record
+            : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+// True when the record is for the same build the cache key describes.
+function sameBuild(record, parts) {
+    return (record !== undefined &&
+        record.commit === parts.commit &&
+        record.recipe === RECIPE_VERSION &&
+        record.osRelease === parts.osRelease &&
+        record.arch === parts.arch &&
+        record.freethreaded === parts.freethreaded);
+}
+
 ;// ./src/interpreter.ts
 
 
@@ -100695,8 +100748,11 @@ async function deleteEntries(token, entries) {
 
 
 
-// Gets an interpreter built from the commit: from the build cache when it
-// has one that works, or else by building it and saving it right away.
+
+
+// Gets an interpreter built from the commit: from the install folder when
+// it already holds that build, from the build cache when it has one that
+// works, or else by building it and saving it right away.
 async function getInterpreter(commit, inputs, platform) {
     const dir = installDir(inputs.architecture, inputs.freethreaded);
     // The interpreter links against these, so they are needed on a hit too.
@@ -100710,18 +100766,35 @@ async function getInterpreter(commit, inputs, platform) {
     };
     const variant = variantKey(parts);
     const key = cacheKey(parts);
-    // Never unpack over an older build.
+    // A runner that keeps its tool cache may have the build already.
+    if (sameBuild(readRecord(dir), parts)) {
+        try {
+            const python = await verify(dir, commit, platform);
+            core_info(`The build of ${commit} in ${dir} is used as it is.`);
+            return { dir, python, info: await readVersion(python), cacheHit: true };
+        }
+        catch (err) {
+            warning(`The build in ${dir} does not work, so it is replaced: ` +
+                err.message);
+        }
+    }
+    // Never unpack over an older build. The record goes first, so a job
+    // killed while deleting leaves no record next to a half-deleted build.
+    removeRecord(dir);
     __WEBPACK_EXTERNAL_MODULE_fs_rmSync__(dir, { recursive: true, force: true });
     let broken = false;
     if (await restoreBuild(dir, key)) {
+        let python;
         try {
-            const python = await verify(dir, commit, platform);
-            return { dir, python, cacheHit: true };
+            python = await verify(dir, commit, platform);
         }
         catch (err) {
             broken = true;
             warning(`The cached build does not work, so it is built again: ` +
                 err.message);
+        }
+        if (python) {
+            return { ...(await record(dir, python, parts, 'cache')), cacheHit: true };
         }
     }
     // List before the build. Every entry of this variant that is already
@@ -100742,7 +100815,19 @@ async function getInterpreter(commit, inputs, platform) {
         // Only after our save worked, so there is always a copy left.
         await deleteEntries(inputs.token, staleEntries(entries, variant, key));
     }
-    return { dir, python, cacheHit: false };
+    return { ...(await record(dir, python, parts, 'build')), cacheHit: false };
+}
+// Records a build that passed the check, so a later run can reuse it.
+async function record(dir, python, parts, source) {
+    const info = await readVersion(python);
+    try {
+        writeRecord(dir, makeRecord(parts, formatVersion(info), source));
+    }
+    catch (err) {
+        // Only a shortcut for later runs, so not worth failing for.
+        warning(`Could not record the build: ${err.message}`);
+    }
+    return { dir, python, info };
 }
 
 ;// ./src/main.ts
@@ -100778,9 +100863,8 @@ async function run(platform = process.platform, runnerArch = __WEBPACK_EXTERNAL_
         setOutput('commit', commit);
         // Hashed before the build, so a missing dependency file fails early.
         const hash = await dependencyCacheHash(inputs.cache, inputs.cacheDependencyPath);
-        const { dir, python, cacheHit } = await getInterpreter(commit, inputs, platform);
+        const { dir, python, info, cacheHit } = await getInterpreter(commit, inputs, platform);
         setOutput('build-cache-hit', cacheHit);
-        const info = await readVersion(python);
         const version = formatVersion(info);
         core_info(`Python ${version} is at ${python}`);
         setOutput('python-version', version);

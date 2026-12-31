@@ -69,17 +69,30 @@ On Linux and macOS `configure` gets `--disable-gil`, see [[src/linux.ts#configur
 A finished build is stored in the GitHub Actions cache of the repo that runs the action, keyed by the exact commit. [[src/interpreter.ts#getInterpreter]] runs the steps.
 
 1. Install the system packages.
-2. Empty the install folder and restore the entry with exactly our key, see [[src/build-cache.ts#restoreBuild]]. A failed restore is a miss.
-3. On a hit, check the build with [[src/build.ts#verify]]. If the check fails, treat it as a miss. The cache does not take a second entry with the same key, so the broken entry is deleted before the save, when the token allows it.
-4. On a miss, build, check, and save right away with [[src/build-cache.ts#saveBuild]], not at the end of the job, so a later failing step does not throw the build away. A refused save, for example in a pull request from a fork, is fine.
+2. If the install folder already holds this build and it works, use it as it is, see [[action#Build cache#Install folder reuse]].
+3. Empty the install folder and restore the entry with exactly our key, see [[src/build-cache.ts#restoreBuild]]. A failed restore is a miss.
+4. On a hit, check the build with [[src/build.ts#verify]]. If the check fails, treat it as a miss. The cache does not take a second entry with the same key, so the broken entry is deleted before the save, when the token allows it.
+5. On a miss, build, check, and save right away with [[src/build-cache.ts#saveBuild]], not at the end of the job, so a later failing step does not throw the build away. A refused save, for example in a pull request from a fork, is fine.
 
-The `build-cache-hit` output tells which way it went.
+The `build-cache-hit` output is `true` when nothing was built.
 
 [[src/build-cache.ts#cacheKey]] makes the key from two parts. The first, [[src/build-cache.ts#variantKey]], tells build variants apart: the prefix `setup-python-main-build`, the OS release such as `ubuntu-26.04`, the architecture, `default` or `freethreaded`, and a short hash of the install folder. The second goes out of date: [[src/build-cache.ts#RECIPE_VERSION]] and the commit hash. Bump the recipe version when the way we build changes.
 
 The runner image version is left out of the key on purpose. GitHub rolls a new image out over several days, and jobs land on both versions during that time. With the image version in the key, the two would keep deleting each other's entry. The check after a restore covers the rare case where a system library changed.
 
 Tests add a name to the first part with the `SETUP_PYTHON_MAIN_CACHE_NAME` variable, see [[src/build-cache.ts#CACHE_NAME_VARIABLE]]. It is not a documented input. Each end-to-end run sets it to something of its own, and its last job deletes the run's entries once every job passed. A pull request from a fork may not save to the cache, so the end-to-end test that expects a hit is skipped there.
+
+### Install folder reuse
+
+A runner that keeps its tool cache, like a self-hosted one, may already hold the build, so it is used without the cache or a build.
+
+Once a build or a restore has passed [[src/build.ts#verify]], [[src/install-record.ts#writeRecord]] writes `setup-python-main.json` into the install folder. It records the commit, the recipe version, the OS release, the architecture, whether it is free-threaded, the version, whether it was built or restored, and when.
+
+The record is written after the save, so it never goes into the cache entry. A job killed halfway through a restore therefore leaves a folder with no record, which is never reused. Before a folder is emptied, the record is deleted first for the same reason. Failing to write the record is only a warning.
+
+[[src/install-record.ts#sameBuild]] compares the record with the parts of the cache key. When they match and the check passes again, the folder is used as it is. Otherwise it is emptied and the cache is tried, as on any runner.
+
+A reused folder keeps what earlier jobs put into it, such as packages or the pip that `pip-version` installed. setup-python behaves the same on self-hosted runners.
 
 ## Cache cleanup
 

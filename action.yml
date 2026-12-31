@@ -29,7 +29,7 @@ outputs:
   commit:
     description: 'The full hash of the CPython commit that was built.'
   build-cache-hit:
-    description: "'true' when the interpreter came from the build cache."
+    description: "'true' when nothing was built: the interpreter came from the build cache or was already installed."
 runs:
   using: 'node24'
   main: 'dist/setup/index.js'
