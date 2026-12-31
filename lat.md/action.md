@@ -58,6 +58,12 @@ Then `Platforms\Windows\layout` copies the build into the install folder with th
 
 The cache key uses `os.release()`, such as `win32-10.0.26100`. It stays the same through monthly updates and changes with a new Windows Server version.
 
+### Free-threaded
+
+With `freethreaded: true`, the build has no GIL. It is a variant of its own, with its own install folder from [[src/paths.ts#installDir]] and its own part in [[src/build-cache.ts#variantKey]], so the two never mix.
+
+On Linux and macOS `configure` gets `--disable-gil`, see [[src/linux.ts#configureArgs]] and [[src/macos.ts#configureArgs]]. `make install` then makes `python3.Xt`, with `python3.X` and `python3` linked to it, and `pip3` and `pip3.X`. `python` and `pip` are added as for any build. On Windows `build.bat` gets `--disable-gil` and [[src/windows.ts#layoutArgs]] adds the free-threaded binaries, such as `python3.Xt.exe`. `python-version` ends in `t`, as in setup-python, see [[src/environment.ts#formatVersion]].
+
 ## Build cache
 
 A finished build is stored in the GitHub Actions cache of the repo that runs the action, keyed by the exact commit. [[src/interpreter.ts#getInterpreter]] runs the steps.

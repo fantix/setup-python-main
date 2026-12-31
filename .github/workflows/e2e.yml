@@ -21,13 +21,14 @@ env:
 jobs:
   # Proves the checks right: they must pass after the real setup-python.
   setup-python:
-    name: setup-python ${{ matrix.python }} on ${{ matrix.os }}
+    name: setup-python ${{ matrix.python }}${{ matrix.freethreaded && 't' || '' }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest, windows-latest]
         # A released Python and a pre-release. Move both up when 3.16.0 is out.
         python: ['3.15', '3.16']
+        freethreaded: [false, true]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -38,6 +39,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           allow-prereleases: true
+          freethreaded: ${{ matrix.freethreaded }}
       - name: Run the checks
         shell: bash
         env:
@@ -47,13 +49,15 @@ jobs:
           python tests/e2e/check.py
           --python-version "$PYTHON_VERSION"
           --python-path "$PYTHON_PATH"
+          ${{ matrix.freethreaded && '--freethreaded' || '' }}
 
   action:
-    name: action on ${{ matrix.os }}
+    name: action${{ matrix.freethreaded && ' freethreaded' || '' }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest, windows-latest]
+        freethreaded: [false, true]
     runs-on: ${{ matrix.os }}
     env:
       SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
@@ -66,6 +70,8 @@ jobs:
           persist-credentials: false
       - uses: ./
         id: setup
+        with:
+          freethreaded: ${{ matrix.freethreaded }}
       - name: Check the commit output
         shell: bash
         env:
@@ -90,12 +96,15 @@ jobs:
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
+          ${{ matrix.freethreaded && '--freethreaded' || '' }}
       # Again on the same commit: now it must come from the build cache.
       - uses: ./
         id: again
         if: ${{ env.SAME_REPO == 'true' }}
         env:
           SETUP_PYTHON_MAIN_COMMIT: ${{ steps.setup.outputs.commit }}
+        with:
+          freethreaded: ${{ matrix.freethreaded }}
       - name: Run the checks on the cached build
         if: ${{ env.SAME_REPO == 'true' }}
         shell: bash
@@ -110,6 +119,7 @@ jobs:
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit true
+          ${{ matrix.freethreaded && '--freethreaded' || '' }}
 
   # Also the first half of the build cache test: it must build. And the
   # cleanup test: an older entry of its variant must be gone afterwards.

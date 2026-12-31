@@ -14,7 +14,8 @@ Examples:
 
 --build-cache-hit with --expect-build-cache-hit checks that output.
 --stale-key checks that the action deleted that build cache entry.
- --no-env is for update-environment: false. It checks
+--freethreaded expects a free-threaded interpreter.
+--no-env is for update-environment: false. It checks
 that PATH and the variables were left alone.
 """
 
@@ -109,6 +110,8 @@ def path_has_install(args):
 def commands_on_path(args):
     major, minor = sys.version_info[:2]
     names = ["python", "python3", "pip", "pip3", f"pip{major}.{minor}"]
+    if args.freethreaded:
+        names.append(f"python{major}.{minor}t")
     if not IS_WINDOWS:
         names.append(f"python{major}.{minor}")
     # Compare folders without following symlinks. On macOS, setup-python
@@ -249,6 +252,18 @@ def pip_runs(args):
     assert out.startswith("pip "), f"unexpected output: {out!r}"
 
 
+# @lat: [[tests#End-to-end checks#Free-threaded when asked]]
+@check
+def free_threading(args):
+    built_without_gil = is_freethreaded()
+    assert built_without_gil == args.freethreaded, (
+        f"Py_GIL_DISABLED is {built_without_gil}, "
+        f"expected {args.freethreaded}"
+    )
+    if args.freethreaded:
+        assert not sys._is_gil_enabled(), "the GIL is on"
+
+
 # @lat: [[tests#End-to-end checks#Usual modules import]]
 @check
 def modules(args):
@@ -300,13 +315,18 @@ def c_extension(args):
         source = Path(tmp) / "cext"
         shutil.copytree(HERE / "cext", source)
         subprocess.run([python, "-m", "pip", "install", str(source)], check=True)
+        # Also prints whether the GIL is on after the import. An extension
+        # built for the wrong ABI would turn it back on.
+        code = (
+            "import sys, spm_cext; print(spm_cext.add(2, 3), "
+            "getattr(sys, '_is_gil_enabled', lambda: True)())"
+        )
         out = subprocess.run(
-            [python, "-c", "import spm_cext; print(spm_cext.add(2, 3))"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        assert out == "5", f"the C extension returned {out!r}"
+            [python, "-c", code], check=True, capture_output=True, text=True
+        ).stdout.split()
+        assert out[0] == "5", f"the C extension returned {out[0]!r}"
+        if args.freethreaded:
+            assert out[1] == "False", "importing the C extension turned on the GIL"
 
 
 def main():
@@ -315,6 +335,7 @@ def main():
     parser.add_argument("--python-path", required=True)
     parser.add_argument("--commit")
     parser.add_argument("--no-env", action="store_true")
+    parser.add_argument("--freethreaded", action="store_true")
     parser.add_argument("--stale-key")
     parser.add_argument("--build-cache-hit")
     parser.add_argument("--expect-build-cache-hit", choices=["true", "false"])
