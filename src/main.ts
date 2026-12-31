@@ -1,6 +1,5 @@
 import * as core from '@actions/core';
 import * as os from 'os';
-import {checkBuildWritten} from './build.js';
 import {findCommit} from './commit.js';
 import {
   addProblemMatcher,
@@ -20,7 +19,6 @@ export async function run(
   try {
     const inputs = readInputs(platform, runnerArch);
     core.info(`Architecture: ${inputs.architecture}`);
-    checkBuildWritten(platform);
     const commit = await findCommit(inputs.token);
     core.setOutput('commit', commit);
     const {dir, python, cacheHit} = await getInterpreter(
@@ -29,12 +27,13 @@ export async function run(
       platform
     );
     core.setOutput('build-cache-hit', cacheHit);
-    const version = formatVersion(await readVersion(python));
+    const info = await readVersion(python);
+    const version = formatVersion(info);
     core.info(`Python ${version} is at ${python}`);
     core.setOutput('python-version', version);
     core.setOutput('python-path', python);
     if (inputs.updateEnvironment) {
-      updateEnvironment(dir, platform);
+      updateEnvironment(dir, platform, info.userScripts);
     }
     addProblemMatcher();
   } catch (err) {

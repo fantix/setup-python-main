@@ -53,39 +53,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest]
-        builds: [true]
-        include:
-          # No build is written for Windows yet. The action must fail.
-          - os: windows-latest
-            builds: false
+        os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
       SETUP_PYTHON_MAIN_CACHE_NAME: e2e-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+      # A pull request from a fork may not save to the cache.
+      SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./
         id: setup
-        continue-on-error: ${{ !matrix.builds }}
-      - name: Check that the action failed with the right message
-        if: ${{ !matrix.builds }}
-        shell: bash
-        env:
-          OUTCOME: ${{ steps.setup.outcome }}
-          INPUT_FREETHREADED: 'false'
-          INPUT_UPDATE-ENVIRONMENT: 'true'
-        run: |
-          [ "$OUTCOME" = failure ]
-          # Run the bundle again to see its message.
-          out=$(node dist/setup/index.js || true)
-          # Indent it, so the runner does not read the error line again.
-          sed 's/^/  /' <<< "$out"
-          grep -q '^::error::The build for .* is not written yet' <<< "$out"
       - name: Check the commit output
-        if: ${{ matrix.builds }}
         shell: bash
         env:
           COMMIT: ${{ steps.setup.outputs.commit }}
@@ -97,7 +78,6 @@ jobs:
             [ "$COMMIT" = "$pinned" ]
           fi
       - name: Run the checks
-        if: ${{ matrix.builds }}
         shell: bash
         env:
           PYTHON_VERSION: ${{ steps.setup.outputs.python-version }}
@@ -110,6 +90,26 @@ jobs:
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
           --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
+      # Again on the same commit: now it must come from the build cache.
+      - uses: ./
+        id: again
+        if: ${{ env.SAME_REPO == 'true' }}
+        env:
+          SETUP_PYTHON_MAIN_COMMIT: ${{ steps.setup.outputs.commit }}
+      - name: Run the checks on the cached build
+        if: ${{ env.SAME_REPO == 'true' }}
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ steps.again.outputs.python-version }}
+          PYTHON_PATH: ${{ steps.again.outputs.python-path }}
+          COMMIT: ${{ steps.again.outputs.commit }}
+          BUILD_CACHE_HIT: ${{ steps.again.outputs.build-cache-hit }}
+        run: >-
+          python tests/e2e/check.py
+          --python-version "$PYTHON_VERSION"
+          --python-path "$PYTHON_PATH"
+          --commit "$COMMIT"
+          --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit true
 
   # Also the first half of the build cache test: it must build. And the
   # cleanup test: an older entry of its variant must be gone afterwards.

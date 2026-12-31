@@ -26,6 +26,7 @@ function info(over: Partial<VersionInfo>): VersionInfo {
     releaselevel: 'final',
     serial: 0,
     freethreaded: false,
+    userScripts: '/u/Scripts',
     ...over
   };
 }
@@ -79,7 +80,7 @@ describe('updateEnvironment', () => {
 
   // @lat: [[tests#Environment#Sets the variables setup-python sets]]
   it('sets the variables and PATH', () => {
-    updateEnvironment('/tc/cpython-main/x64', 'darwin');
+    updateEnvironment('/tc/cpython-main/x64', 'darwin', '/u/bin');
     expect(exported()).toEqual({
       pythonLocation: '/tc/cpython-main/x64',
       PKG_CONFIG_PATH: '/tc/cpython-main/x64/lib/pkgconfig',
@@ -102,14 +103,26 @@ describe('updateEnvironment', () => {
     if (current) {
       process.env.LD_LIBRARY_PATH = current;
     }
-    updateEnvironment('/p', 'linux');
+    updateEnvironment('/p', 'linux', '/u/bin');
     expect(exported().LD_LIBRARY_PATH).toBe(want);
   });
 
   it('leaves LD_LIBRARY_PATH alone when lib is in it', () => {
     process.env.LD_LIBRARY_PATH = '/other:/p/lib';
-    updateEnvironment('/p', 'linux');
+    updateEnvironment('/p', 'linux', '/u/bin');
     expect(exported().LD_LIBRARY_PATH).toBeUndefined();
+  });
+
+  // @lat: [[tests#Environment#Windows gets Scripts on PATH]]
+  it('puts Scripts and the user Scripts folder on PATH on Windows', () => {
+    updateEnvironment('C:\\tc\\x64', 'win32', 'C:\\u\\Scripts');
+    expect(exported().LD_LIBRARY_PATH).toBeUndefined();
+    expect(exported().PKG_CONFIG_PATH).toBe('C:\\tc\\x64/lib/pkgconfig');
+    expect(vi.mocked(core.addPath).mock.calls).toEqual([
+      ['C:\\tc\\x64'],
+      [path.join('C:\\tc\\x64', 'Scripts')],
+      ['C:\\u\\Scripts']
+    ]);
   });
 });
 
