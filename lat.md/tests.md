@@ -336,11 +336,15 @@ Only for this action. `build-cache-hit` is `true` or `false`, as the test expect
 
 With `--freethreaded`, the interpreter is a free-threaded build and runs without the GIL. Without it, the build has the GIL. This also runs after setup-python with `freethreaded: true`.
 
+### C decimal module
+
+Only for this action. The C `_decimal` module imports, so `decimal` is not the slow pure Python version. Our builds have libmpdec.
+
 ### Usual modules import
 
 Modules that need system libraries import, such as `ssl`, `sqlite3`, `ctypes`, `lzma`, `bz2` and `zlib`. `ssl` runs the OpenSSL version its headers came from.
 
-Where a module has a pure Python fallback, the C module itself must import, such as `_decimal` and `_hashlib`. Outside Windows, `_uuid`, `curses` and `readline` import too.
+Where a module has a pure Python fallback, the C module itself must import, such as `_hashlib`. Not `_decimal`, which the Linux builds of setup-python lack. Outside Windows, `_uuid`, `curses` and `readline` import too.
 
 ### Tcl runs
 

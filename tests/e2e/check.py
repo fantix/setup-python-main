@@ -230,6 +230,15 @@ def stale_entry_gone(args):
     assert args.stale_key not in keys, f"{args.stale_key} is still there"
 
 
+# @lat: [[tests#End-to-end checks#C decimal module]]
+@check(ours=True)
+def c_decimal(args):
+    # Our builds have libmpdec, unlike the Linux builds of setup-python.
+    import _decimal
+
+    print("libmpdec", getattr(_decimal, "__libmpdec_version__", "?"))
+
+
 # @lat: [[tests#End-to-end checks#Pip runs]]
 @check
 def pip_runs(args):
@@ -259,9 +268,9 @@ def free_threading(args):
 @check
 def modules(args):
     # Import the C modules where the plain module has a pure Python
-    # fallback, so a missing library is not hidden.
+    # fallback, so a missing library is not hidden. Not _decimal: the
+    # Linux builds of setup-python do not have it.
     names = [
-        "_decimal",
         "_hashlib",
         "bz2",
         "ctypes",
