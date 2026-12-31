@@ -400,6 +400,26 @@ With the test-only commit pin, nothing is listed or deleted, so a test on an old
 
 When the restored build fails the check, the entry with our own key is deleted before the build, so the new build can be saved under that key.
 
+## Release
+
+The script in [[.github/workflows/release.yml]] that moves the major tag, run with bash against a fake `gh` that logs its calls.
+
+### Moves the major tag
+
+For a release `v1.2.3`, the existing `v1` tag is moved to the commit of the release.
+
+### Creates the major tag
+
+On the first release of a major version, the major tag is created.
+
+### Leaves the major tag on a newer release
+
+A fix released for an older minor version, such as `v1.1.5` after `v1.2.0`, leaves `v1` where it is. Versions compare as numbers.
+
+### Rejects other tags
+
+A tag that is not like `v1.2.3`, such as `v1`, `v1.2` or `v1.2.3-rc1`, fails the job without touching any tag.
+
 ## End-to-end checks
 
 What a user sees after the setup step, checked by [[tests/e2e/check.py]] on the interpreter that was set up. The workflow [[.github/workflows/e2e.yml]] runs it.

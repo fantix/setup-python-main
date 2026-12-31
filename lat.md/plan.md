@@ -167,7 +167,7 @@ One step ends up as one small commit on `main`. Tick a step in the change that f
 - [x] 15. Dependency cache for pip: `cache`, `cache-dependency-path`, `cache-hit`, the post step. Fail with a clear message when `cache` is anything but `pip`.
 - [x] 16. Reuse an install folder that already holds the right commit, for self-hosted runners.
 - [x] 17. Write the README: usage, how it differs from setup-python, the `actions: write` permission, which output to use in cache keys, what build times to expect.
-- [ ] 18. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
+- [x] 18. Release: a `v1` tag, a workflow that moves it on each release, Dependabot for npm and for actions.
 - [ ] 19. Move what is still useful from this plan into the other `lat.md/` files. Then delete this file and the mentions of it in `AGENTS.md`, [[conventions]] and the index.
 
 ## Later, maybe
