@@ -5,8 +5,11 @@ import {setInputs} from './helpers.js';
 
 vi.mock('@actions/core', async importOriginal => {
   const actual = await importOriginal<typeof core>();
-  return {...actual, info: vi.fn(), setFailed: vi.fn()};
+  return {...actual, info: vi.fn(), setFailed: vi.fn(), setOutput: vi.fn()};
 });
+vi.mock('../../src/commit.js', () => ({
+  findCommit: vi.fn(async () => 'd'.repeat(40))
+}));
 
 let clear = () => {};
 
@@ -24,6 +27,13 @@ describe('run', () => {
     clear = setInputs();
     await run('linux', 'x64');
     expect(core.setFailed).not.toHaveBeenCalled();
+  });
+
+  // @lat: [[tests#Main step#Sets the commit output]]
+  it('sets the commit output', async () => {
+    clear = setInputs();
+    await run('linux', 'x64');
+    expect(core.setOutput).toHaveBeenCalledWith('commit', 'd'.repeat(40));
   });
 
   // @lat: [[tests#Main step#Fails the step on an error]]
