@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Gives this run build cache entries of its own. Jobs that must not share
+  # entries add to it.
+  SETUP_PYTHON_MAIN_CACHE_NAME: e2e-${{ github.run_id }}-${{ github.run_attempt }}
+
 jobs:
   # Proves the checks right: they must pass after the real setup-python.
   setup-python:
@@ -59,6 +64,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
+      SETUP_PYTHON_MAIN_CACHE_NAME: e2e-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,19 +105,22 @@ jobs:
           PYTHON_VERSION: ${{ steps.setup.outputs.python-version }}
           PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
           COMMIT: ${{ steps.setup.outputs.commit }}
+          BUILD_CACHE_HIT: ${{ steps.setup.outputs.build-cache-hit }}
         run: >-
           python tests/e2e/check.py
           --python-version "$PYTHON_VERSION"
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
+          --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
 
+  # Also the first half of the build cache test: it must build.
   no-environment:
-    name: update-environment false on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    name: update-environment false on ubuntu-latest
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.setup.outputs.commit }}
+      # Passed on, so re-running only the failed jobs still finds the entry.
+      cache-name: ${{ env.SETUP_PYTHON_MAIN_CACHE_NAME }}
     env:
       SETUP_PYTHON_MAIN_COMMIT: ${{ inputs.commit }}
     steps:
@@ -128,8 +137,67 @@ jobs:
           PYTHON_VERSION: ${{ steps.setup.outputs.python-version }}
           PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
           COMMIT: ${{ steps.setup.outputs.commit }}
+          BUILD_CACHE_HIT: ${{ steps.setup.outputs.build-cache-hit }}
         run: >-
           "$PYTHON_PATH" tests/e2e/check.py --no-env
           --python-version "$PYTHON_VERSION"
           --python-path "$PYTHON_PATH"
           --commit "$COMMIT"
+          --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit false
+
+  # The second half: same commit, same cache name, so it must hit. A pull
+  # request from a fork may not save to the cache, so it is skipped there.
+  build-cache-hit:
+    name: build cache hit on ubuntu-latest
+    needs: no-environment
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      SETUP_PYTHON_MAIN_COMMIT: ${{ needs.no-environment.outputs.commit }}
+      SETUP_PYTHON_MAIN_CACHE_NAME: ${{ needs.no-environment.outputs.cache-name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./
+        id: setup
+      - name: Run the checks
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ steps.setup.outputs.python-version }}
+          PYTHON_PATH: ${{ steps.setup.outputs.python-path }}
+          COMMIT: ${{ steps.setup.outputs.commit }}
+          BUILD_CACHE_HIT: ${{ steps.setup.outputs.build-cache-hit }}
+        run: >-
+          python tests/e2e/check.py
+          --python-version "$PYTHON_VERSION"
+          --python-path "$PYTHON_PATH"
+          --commit "$COMMIT"
+          --build-cache-hit "$BUILD_CACHE_HIT" --expect-build-cache-hit true
+
+  # Deletes the build cache entries of this run once every job passed. After
+  # a failure they stay, so re-running only the failed jobs still works.
+  # Needs actions: write, which a pull request from a fork does not get.
+  # GitHub drops entries that nobody used for 7 days anyway.
+  cleanup:
+    name: delete this run's cache entries
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    needs: [action, no-environment, build-cache-hit]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prefix="setup-python-main-build-$SETUP_PYTHON_MAIN_CACHE_NAME-"
+          keys=$(gh cache list --key "$prefix" --limit 100 --json key --jq '.[].key') ||
+            { echo "Could not list the cache entries."; exit 0; }
+          for key in $keys; do
+            echo "Deleting $key"
+            gh cache delete "$key" || true
+          done

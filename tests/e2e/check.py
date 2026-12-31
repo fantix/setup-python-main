@@ -10,7 +10,10 @@ Examples:
     python tests/e2e/check.py --python-version 3.16.0-alpha.3 \
         --python-path /path/to/python --commit <sha>
 
---commit adds the checks that only hold for this action. --no-env is for update-environment: false. It checks
+--commit adds the checks that only hold for this action.
+
+--build-cache-hit with --expect-build-cache-hit checks that output.
+ --no-env is for update-environment: false. It checks
 that PATH and the variables were left alone.
 """
 
@@ -191,6 +194,21 @@ def built_from_commit(args):
     assert f":{revision}" in version, "python -VV does not show the commit"
 
 
+# @lat: [[tests#End-to-end checks#Build cache output]]
+@check(ours=True)
+def build_cache_output(args):
+    if args.build_cache_hit is None:
+        print("Not checked: --build-cache-hit was not given")
+        return
+    assert args.build_cache_hit in ("true", "false"), (
+        f"build-cache-hit is {args.build_cache_hit!r}"
+    )
+    assert args.build_cache_hit == args.expect_build_cache_hit, (
+        f"build-cache-hit is {args.build_cache_hit}, "
+        f"expected {args.expect_build_cache_hit}"
+    )
+
+
 # @lat: [[tests#End-to-end checks#C decimal module]]
 @check(ours=True)
 def c_decimal(args):
@@ -265,7 +283,11 @@ def main():
     parser.add_argument("--python-path", required=True)
     parser.add_argument("--commit")
     parser.add_argument("--no-env", action="store_true")
+    parser.add_argument("--build-cache-hit")
+    parser.add_argument("--expect-build-cache-hit", choices=["true", "false"])
     args = parser.parse_args()
+    if (args.build_cache_hit is None) != (args.expect_build_cache_hit is None):
+        parser.error("give both --build-cache-hit and --expect-build-cache-hit")
 
     checks = [
         fn

@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import * as core from '@actions/core';
-import {build} from '../../src/build.js';
+import {getInterpreter} from '../../src/interpreter.js';
 import {findCommit} from '../../src/commit.js';
 import {addProblemMatcher, updateEnvironment} from '../../src/environment.js';
 import {run} from '../../src/main.js';
@@ -26,11 +26,11 @@ vi.mock('../../src/environment.js', async importOriginal => ({
   updateEnvironment: vi.fn(),
   addProblemMatcher: vi.fn()
 }));
-vi.mock('../../src/build.js', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  build: vi.fn(async () => ({
+vi.mock('../../src/interpreter.js', () => ({
+  getInterpreter: vi.fn(async () => ({
     dir: '/tc/cpython-main/x64',
-    python: '/tc/cpython-main/x64/bin/python'
+    python: '/tc/cpython-main/x64/bin/python',
+    cacheHit: true
   }))
 }));
 
@@ -63,7 +63,7 @@ describe('run', () => {
   it('builds the commit it found', async () => {
     clear = setInputs();
     await run('linux', 'x64');
-    expect(build).toHaveBeenCalledWith(
+    expect(getInterpreter).toHaveBeenCalledWith(
       'd'.repeat(40),
       expect.objectContaining({architecture: 'x64'}),
       'linux'
@@ -86,6 +86,7 @@ describe('run', () => {
       '/tc/cpython-main/x64',
       'linux'
     );
+    expect(core.setOutput).toHaveBeenCalledWith('build-cache-hit', true);
     expect(addProblemMatcher).toHaveBeenCalled();
   });
 
@@ -115,7 +116,7 @@ describe('run', () => {
           'For now this action only builds on Linux.'
       );
       expect(findCommit).not.toHaveBeenCalled();
-      expect(build).not.toHaveBeenCalled();
+      expect(getInterpreter).not.toHaveBeenCalled();
     }
   );
 

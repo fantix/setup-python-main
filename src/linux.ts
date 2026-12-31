@@ -135,13 +135,13 @@ export function configureArgs(prefix: string, freethreaded: boolean) {
   return args;
 }
 
-// Builds the source in srcDir and installs it into prefix.
+// Builds the source in srcDir and installs it into prefix. Run
+// installPackages first.
 export async function buildLinux(
   srcDir: string,
   prefix: string,
   freethreaded: boolean
 ): Promise<void> {
-  await installPackages();
   const jobs = `-j${os.availableParallelism()}`;
   core.startGroup('Configure');
   try {

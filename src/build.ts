@@ -3,13 +3,21 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {Inputs, systemName} from './inputs.js';
-import {buildLinux} from './linux.js';
-import {installDir, pythonPath} from './paths.js';
+import {buildLinux, installPackages} from './linux.js';
+import {pythonPath} from './paths.js';
 import {fetchSource} from './source.js';
 
+interface SystemBuild {
+  // Installs what the build and the built interpreter need. Runs on a
+  // cache hit too, since the interpreter links against these libraries.
+  prepare(): Promise<void>;
+  // Builds the source in srcDir and installs it into prefix.
+  compile(srcDir: string, prefix: string, freethreaded: boolean): Promise<void>;
+}
+
 // Systems whose build code is written.
-const BUILDS: Record<string, typeof buildLinux> = {
-  linux: buildLinux
+const BUILDS: Record<string, SystemBuild> = {
+  linux: {prepare: installPackages, compile: buildLinux}
 };
 
 export function checkBuildWritten(platform: string): void {
@@ -19,6 +27,11 @@ export function checkBuildWritten(platform: string): void {
         'For now this action only builds on Linux.'
     );
   }
+}
+
+export async function prepare(platform: string): Promise<void> {
+  checkBuildWritten(platform);
+  await BUILDS[platform].prepare();
 }
 
 // Adds the plain names that make install leaves out: python and pip next
@@ -45,21 +58,39 @@ export function checkVersionText(text: string, commit: string): void {
   }
 }
 
-export interface Build {
-  // The install folder.
-  dir: string;
-  // The python executable in it.
-  python: string;
+// Modules that need system libraries. If one does not import, the build
+// or the libraries on this runner are broken.
+export const CHECK_MODULES = [
+  'bz2',
+  'ctypes',
+  'lzma',
+  'sqlite3',
+  'ssl',
+  'zlib'
+];
+
+// Checks that the interpreter in dir runs, is built from the commit, and
+// can import the modules that need system libraries. Returns its path.
+export async function verify(
+  dir: string,
+  commit: string,
+  platform: string
+): Promise<string> {
+  const python = pythonPath(dir, platform);
+  const {stdout} = await exec.getExecOutput(python, ['-VV']);
+  checkVersionText(stdout, commit);
+  await exec.exec(python, ['-c', `import ${CHECK_MODULES.join(', ')}`]);
+  return python;
 }
 
-// Builds the commit into the install folder.
+// Builds the commit into dir. Call prepare first.
 export async function build(
   commit: string,
   inputs: Inputs,
-  platform: string = process.platform
-): Promise<Build> {
+  dir: string,
+  platform: string
+): Promise<void> {
   checkBuildWritten(platform);
-  const dir = installDir(inputs.architecture, inputs.freethreaded);
   const srcDir = path.join(
     process.env.RUNNER_TEMP || os.tmpdir(),
     'cpython-main-source'
@@ -67,11 +98,6 @@ export async function build(
   await fetchSource(commit, srcDir);
   // The folder may hold an older build. Start clean.
   fs.rmSync(dir, {recursive: true, force: true});
-  await BUILDS[platform](srcDir, dir, inputs.freethreaded);
+  await BUILDS[platform].compile(srcDir, dir, inputs.freethreaded);
   addPlainNames(path.join(dir, 'bin'));
-
-  const python = pythonPath(dir, platform);
-  const {stdout} = await exec.getExecOutput(python, ['-VV']);
-  checkVersionText(stdout, commit);
-  return {dir, python};
 }

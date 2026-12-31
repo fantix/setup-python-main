@@ -3,7 +3,12 @@ import * as os from 'os';
 import * as path from 'path';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import * as exec from '@actions/exec';
-import {addPlainNames, build, checkVersionText} from '../../src/build.js';
+import {
+  addPlainNames,
+  build,
+  checkVersionText,
+  verify
+} from '../../src/build.js';
 import {buildLinux} from '../../src/linux.js';
 import {fetchSource} from '../../src/source.js';
 import {Inputs} from '../../src/inputs.js';
@@ -74,7 +79,7 @@ describe('addPlainNames', () => {
 
 describe('build', () => {
   // @lat: [[tests#Building#Builds into the install folder]]
-  it('fetches, builds into the install folder and checks the result', async () => {
+  it('fetches and builds into the install folder', async () => {
     const dir = path.join(tmp, 'tool-cache', 'cpython-main', 'x64');
     fs.mkdirSync(dir, {recursive: true});
     fs.writeFileSync(path.join(dir, 'old-build'), '');
@@ -82,32 +87,50 @@ describe('build', () => {
       fs.mkdirSync(path.join(prefix, 'bin'), {recursive: true});
       fs.writeFileSync(path.join(prefix, 'bin', 'python3'), '');
     });
-    vi.mocked(exec.getExecOutput).mockResolvedValue({
-      exitCode: 0,
-      stdout: 'Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026)\n',
-      stderr: ''
-    });
 
-    const result = await build(COMMIT, INPUTS, 'linux');
-    const python = path.join(dir, 'bin', 'python');
+    await build(COMMIT, INPUTS, dir, 'linux');
 
     const src = path.join(tmp, 'temp', 'cpython-main-source');
     expect(fetchSource).toHaveBeenCalledWith(COMMIT, src);
     expect(buildLinux).toHaveBeenCalledWith(src, dir, false);
     expect(fs.existsSync(path.join(dir, 'old-build'))).toBe(false);
-    expect(result).toEqual({dir, python});
+    expect(fs.readlinkSync(path.join(dir, 'bin', 'python'))).toBe('python3');
+  });
+});
+
+describe('verify', () => {
+  function pythonSays(text: string) {
+    vi.mocked(exec.getExecOutput).mockResolvedValue({
+      exitCode: 0,
+      stdout: text,
+      stderr: ''
+    });
+  }
+
+  // @lat: [[tests#Building#Checks the interpreter]]
+  it('checks the commit and imports the modules that need libraries', async () => {
+    pythonSays('Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026)\n');
+    const python = await verify('/p', COMMIT, 'linux');
+    expect(python).toBe(path.join('/p', 'bin', 'python'));
     expect(exec.getExecOutput).toHaveBeenCalledWith(python, ['-VV']);
+    expect(exec.exec).toHaveBeenCalledWith(python, [
+      '-c',
+      'import bz2, ctypes, lzma, sqlite3, ssl, zlib'
+    ]);
   });
 
   // @lat: [[tests#Building#Fails when the build shows another commit]]
   it('fails when python -VV shows another commit', async () => {
-    vi.mocked(exec.getExecOutput).mockResolvedValue({
-      exitCode: 0,
-      stdout: 'Python 3.16.0a3+ (heads/main:1234567, Dec 30 2026)\n',
-      stderr: ''
-    });
-    await expect(build(COMMIT, INPUTS, 'linux')).rejects.toThrow(
+    pythonSays('Python 3.16.0a3+ (heads/main:1234567, Dec 30 2026)\n');
+    await expect(verify('/p', COMMIT, 'linux')).rejects.toThrow(
       'python -VV does not show commit'
     );
+    expect(exec.exec).not.toHaveBeenCalled();
+  });
+
+  it('fails when a module does not import', async () => {
+    pythonSays('Python 3.16.0a3+ (heads/main:5a24798, Dec 30 2026)\n');
+    vi.mocked(exec.exec).mockRejectedValue(new Error('exit code 1'));
+    await expect(verify('/p', COMMIT, 'linux')).rejects.toThrow('exit code 1');
   });
 });
